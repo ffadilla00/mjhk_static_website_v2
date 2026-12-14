@@ -32,7 +32,7 @@
   <main class="content">
     <header class="topbar">
       <div>
-        <p class="eyebrow">MJHK TV CMS · PHASE 4F-B1</p>
+        <p class="eyebrow">MJHK TV CMS · PHASE 4F-B3</p>
         <h1>Publish &amp; Revision</h1>
         <p id="sessionLabel" class="muted">Memuat sesi admin...</p>
       </div>
@@ -44,9 +44,9 @@
         <div>
           <span class="pub-kicker">Revision Operations</span>
           <h2>Monitoring publish dan sinkronisasi TV</h2>
-          <p>Phase 4F-B1 hanya membaca data dan menjalankan preflight. Publikasi pilot dan global belum tersedia dari halaman ini.</p>
+          <p>Phase 4F-B3 membuka Publish Pilot dan Auto Sync hanya untuk MJHK E2E TV A. Publikasi global tetap tidak tersedia.</p>
         </div>
-        <span class="pub-badge">READ-ONLY</span>
+        <span class="pub-badge">PILOT ONLY</span>
       </section>
 
       <p id="status" class="pub-alert" role="status" aria-live="polite" hidden></p>
@@ -69,8 +69,21 @@
             <p class="pub-help">Preflight memeriksa snapshot tanpa membuat revision. Jika playlist kosong, player menampilkan placeholder.</p>
             <div class="pub-actions">
               <button id="preflightBtn" type="button" class="btn primary">Jalankan Preflight</button>
-              <button type="button" class="btn light" disabled title="Dibuka setelah Phase 4F-B2 dan regression">Publish Pilot (Phase 4F-B2)</button>
+              <button id="publishPilotBtn" type="button" class="btn primary" disabled title="Jalankan preflight READY terlebih dahulu">Publish Pilot</button>
             </div>
+            <section id="pilotConfirmPanel" class="pub-confirm" aria-labelledby="pilotConfirmTitle" hidden>
+              <h3 id="pilotConfirmTitle">Konfirmasi Publish Pilot</h3>
+              <p>Target tunggal: <strong>MJHK E2E TV A</strong>. Ini membuat revision baru berstatus draft dan mengirimnya ke satu device. TV MASJID dan global active tidak boleh berubah.</p>
+              <label for="publishSummary" class="pub-label">Catatan perubahan (wajib, 12-180 karakter)</label>
+              <textarea id="publishSummary" rows="2" maxlength="180" placeholder="Contoh: Uji running text terbaru setelah validasi"></textarea>
+              <label for="publishPhrase" class="pub-label">Ketik persis: PUBLISH MJHK E2E TV A</label>
+              <input id="publishPhrase" type="text" autocomplete="off" spellcheck="false" placeholder="PUBLISH MJHK E2E TV A">
+              <div class="pub-actions">
+                <button id="confirmPublishBtn" type="button" class="btn primary" disabled>Konfirmasi & Publish</button>
+                <button id="cancelPublishBtn" type="button" class="btn light">Batal</button>
+              </div>
+            </section>
+            <div id="publishProgress" class="pub-progress" role="status" aria-live="polite" hidden></div>
             <div id="preflightPanel" class="pub-preflight" hidden>
               <div class="pub-result-head"><strong id="preflightStatus">—</strong><span id="preflightMode" class="pub-code">—</span></div>
               <div class="pub-result-cols">
@@ -86,11 +99,22 @@
           <div class="pub-head"><div><span class="pub-kicker">Safety Boundary</span><h2 id="scopeTitle">Ruang lingkup publish</h2></div></div>
           <div class="pub-pad pub-scope">
             <div><strong>Pilot Publish</strong><p>Khusus MJHK E2E TV A. Revision uji berstatus draft, tanpa mengubah global active pointer.</p></div>
-            <div><strong>Global Publish</strong><p>Belum diaktifkan. Tidak boleh memanggil <code>tv_admin_publish_config</code> dari halaman 4F-B1.</p></div>
+            <div><strong>Global Publish</strong><p>Belum diaktifkan. <code>tv_admin_publish_config</code> tetap dilarang dari halaman 4F-B3.</p></div>
             <div><strong>TV MASJID</strong><p>Dipantau read-only. Tidak menerima revision pilot.</p></div>
           </div>
         </section>
       </div>
+
+      <section class="pub-card" aria-labelledby="syncTitle">
+        <div class="pub-head"><div><span class="pub-kicker">Phase 4F-B3 · Remote Commands</span><h2 id="syncTitle">Auto Sync &amp; Revision ACK</h2></div><span class="pub-chip">PILOT ONLY</span></div>
+        <div class="pub-pad pub-sync-panel">
+          <p>Setelah Publish Pilot, CMS mengantre <code>sync_now</code> lewat RPC atomik. Player memprosesnya tanpa reload seluruh halaman. Retry hanya mengirim Sync Now untuk revision yang sama.</p>
+          <div class="pub-sync-status"><div><small>Desired / Applied</small><strong id="syncRevisionState">Memuat...</strong></div><div><small>Antrean command</small><strong id="syncCommandState">Memuat...</strong></div></div>
+          <p id="syncOperationStatus" class="pub-progress" aria-live="polite">Menunggu status pilot.</p>
+          <div class="pub-actions"><button id="retrySyncBtn" class="btn primary" type="button" disabled>Retry Sync · Tanpa Publish</button><button id="refreshSyncBtn" class="btn light" type="button" disabled>Refresh Command</button></div>
+          <p class="pub-help">Command DONE bukan bukti revision berhasil. Sukses hanya jika desired_revision_id sama dengan applied_revision_id di Supabase. TV MASJID tidak ditargetkan.</p>
+        </div>
+      </section>
 
       <section class="pub-card" aria-labelledby="devicesTitle">
         <div class="pub-head"><div><span class="pub-kicker">Desired vs Applied</span><h2 id="devicesTitle">Status Revision Perangkat</h2></div><small id="devicesCount" class="muted">Memuat...</small></div>

@@ -1,0 +1,75 @@
+/* MJHK TV Phase 4F-B2: isolated pilot controls on top of locked B1 UI */
+.publish-page {display:grid;gap:17px;padding-bottom:36px;}
+.pub-note,.pub-metric,.pub-card {background:var(--surface,#fff);border:1px solid var(--border,#dae4df);border-radius:14px;box-shadow:var(--shadow,0 5px 20px rgba(25,55,40,.035));}
+.pub-note {padding:17px 20px;display:flex;justify-content:space-between;gap:22px;align-items:flex-start;}
+.pub-note h2 {margin:4px 0 8px;font-size:18px;color:var(--green-dark,#164535);}
+.pub-note p {margin:0;max-width:800px;line-height:1.5;}
+.pub-kicker,.pub-label {font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:800;color:var(--muted,#61776f);}
+.pub-badge,.pub-chip {display:inline-block;align-self:start;border-radius:999px;padding:7px 10px;background:#eff6f2;border:1px solid #d3e4db;color:#235c44;white-space:nowrap;font-size:11px;font-weight:800;}
+.pub-summary {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+.pub-metric {padding:16px 17px;display:grid;gap:5px;}
+.pub-metric span {font-size:12px;font-weight:700;color:var(--muted,#61776f);}
+.pub-metric strong {font-size:27px;color:var(--green-dark,#174735);line-height:1.15;}
+.pub-metric small {font-size:11px;color:var(--muted,#61776f);}
+.pub-layout {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,.9fr);gap:16px;align-items:start;}
+.pub-card {min-width:0;overflow:hidden;}
+.pub-head {display:flex;justify-content:space-between;align-items:flex-start;gap:14px;border-bottom:1px solid var(--border,#dae4df);padding:17px 19px;}
+.pub-head h2 {font-size:18px;margin:4px 0 0;color:var(--green-dark,#174735);}
+.pub-pad {padding:18px 20px;}
+.pub-pad .pub-label {display:block;margin-bottom:4px;}
+.pub-code {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;color:#536d62;font-size:12px;overflow-wrap:anywhere;}
+.pub-check {display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:20px 0 7px;cursor:pointer;}
+.pub-check input {accent-color:#195e42;margin-top:3px;}
+.pub-help {font-size:12px;color:var(--muted,#61776f);line-height:1.5;margin:0 0 18px;}
+.pub-actions {display:flex;gap:10px;flex-wrap:wrap;}
+.pub-actions .btn {cursor:pointer;}
+.pub-actions .btn:disabled {opacity:.56;cursor:not-allowed;}
+.pub-scope {display:grid;gap:16px;}
+.pub-scope div+div {padding-top:16px;border-top:1px solid var(--border,#dae4df);}
+.pub-scope strong {color:var(--green-dark,#174735);}
+.pub-scope p {margin:5px 0 0;line-height:1.5;font-size:13px;color:var(--muted,#61776f);}
+.pub-alert {border-radius:9px;border:1px solid #bfe0cc;background:#edf9f1;color:#145537;padding:12px 14px;margin:0;}
+.pub-alert.error {background:#fff1ef;border-color:#f0c2bb;color:#933a32;}
+.pub-preflight {margin-top:18px;padding:16px;border-radius:10px;background:#f6faf7;border:1px solid #dbe8de;}
+.pub-result-head {display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.pub-result-head .bad {color:#a03834;}.pub-result-head .good {color:#176843;}
+.pub-result-cols {display:grid;grid-template-columns:1fr 1fr;gap:20px;}
+.pub-result-cols h3 {font-size:13px;margin:14px 0 5px;}
+.pub-result-cols ul {padding-left:17px;margin:0;overflow-wrap:anywhere;font-size:12px;line-height:1.65;}
+.pub-counts {display:flex;flex-wrap:wrap;gap:7px;margin-top:14px;}
+.pub-counts span {padding:5px 8px;font-size:11px;border:1px solid #d3e1d8;background:white;border-radius:6px;}
+.pub-table-wrap {overflow:auto;}
+.pub-table {border-collapse:collapse;width:100%;min-width:700px;}
+.pub-table th,.pub-table td {padding:13px 17px;border-bottom:1px solid var(--border,#dae4df);text-align:left;vertical-align:middle;}
+.pub-table thead th {background:#f9fbfa;color:#61776f;text-transform:uppercase;font-size:11px;letter-spacing:.04em;}
+.pub-table tbody tr:last-child td {border-bottom:none;}
+.pub-table td {font-size:13px;}
+.pub-table small {display:block;margin-top:3px;color:#65776c;}
+.pub-flag {display:inline-block;padding:3px 8px;border-radius:999px;background:#eff2f1;color:#466359;font-weight:700;font-size:11px;}
+.pub-flag.ok {color:#176443;background:#e5f5eb;}
+.pub-flag.warn {color:#904933;background:#fff2df;}
+.pub-flag.bad {color:#973735;background:#fcebe9;}
+@media(max-width:1100px){.pub-summary{grid-template-columns:repeat(2,minmax(0,1fr));}.pub-layout{grid-template-columns:1fr;}}
+@media(max-width:640px){.pub-summary{grid-template-columns:1fr;}.pub-note{flex-direction:column;}.pub-result-cols{grid-template-columns:1fr;}.pub-pad{padding:16px;}}
+
+/* Phase 4F-B2: explicit, non-modal safety confirmation */
+.pub-confirm {margin-top:16px;border:1px solid #d5a766;background:#fffaf0;border-radius:10px;padding:16px;display:grid;gap:9px;}
+.pub-confirm[hidden],.pub-progress[hidden] {display:none;}
+.pub-confirm h3 {margin:0;color:#694512;font-size:15px;}
+.pub-confirm p {margin:0 0 4px;line-height:1.5;font-size:12px;color:#634c2c;}
+.pub-confirm textarea,.pub-confirm input[type="text"] {box-sizing:border-box;width:100%;border:1px solid #c8d5cc;border-radius:8px;padding:10px 11px;background:white;color:#183b2d;font:inherit;font-size:13px;}
+.pub-confirm textarea:focus,.pub-confirm input[type="text"]:focus {outline:2px solid #79aa92;outline-offset:1px;}
+.pub-confirm .pub-label {margin-top:3px;letter-spacing:0;text-transform:none;font-size:12px;}
+.pub-progress {margin-top:14px;padding:12px 14px;border:1px solid #bedecb;border-radius:10px;background:#f1faf4;color:#164b30;line-height:1.5;font-size:13px;overflow-wrap:anywhere;}
+.pub-progress.warn {border-color:#e9d09b;background:#fff9ed;color:#744a14;}
+.pub-progress.bad {border-color:#edbeba;background:#fff1ef;color:#8f342a;}
+
+/* Phase 4F-B3: isolated automatic queue and ACK monitoring */
+.pub-sync-panel{display:grid;gap:12px;}
+.pub-sync-panel>p{margin:0;line-height:1.55;font-size:13px;color:var(--muted,#61776f);}
+.pub-sync-status{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.pub-sync-status>div{border:1px solid #d6e5dc;border-radius:9px;background:#f7faf8;padding:13px;display:grid;gap:5px;}
+.pub-sync-status small{font-size:11px;color:#61776f;}
+.pub-sync-status strong{font-size:13px;color:#164535;overflow-wrap:anywhere;}
+.pub-sync-panel .pub-actions{margin:1px 0 0;}
+@media(max-width:640px){.pub-sync-status{grid-template-columns:1fr;}}

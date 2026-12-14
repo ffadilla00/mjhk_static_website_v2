@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Publish &amp; Revision — MJHK TV CMS</title>
+  <link rel="stylesheet" href="tv-admin.css">
+  <link rel="stylesheet" href="tv-publish-revision.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="../assets/images/logo-mjhk.png" alt="Logo MJHK">
+      <div><strong>Admin MJHK</strong><span>TV CMS</span></div>
+    </div>
+    <nav class="menu" aria-label="Navigasi Admin MJHK TV">
+      <a class="menu-link" href="index.html">← Dashboard Admin</a>
+      <a class="menu-link" href="tv.html">Dashboard TV</a>
+      <span class="menu-section-title">Konten</span>
+      <a class="menu-link" href="tv-content.html">Slideshow</a>
+      <a class="menu-link" href="tv-running-text.html">Running Text</a>
+      <span class="menu-section-title">Tampilan</span>
+      <a class="menu-link" href="tv-dedicated-screens.html">Dedicated Screens</a>
+      <a class="menu-link" href="tv-theme-layout.html">Theme &amp; Layout</a>
+      <a class="menu-link" href="tv-prayer-settings.html">Prayer Settings</a>
+      <span class="menu-section-title">Operasional</span>
+      <a class="menu-link" href="tv-devices.html">Devices</a>
+      <a class="menu-link active" href="tv-publish-revision.html" aria-current="page">Publish &amp; Revision</a>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">MJHK TV CMS · PHASE 4F-B3</p>
+        <h1>Publish &amp; Revision</h1>
+        <p id="sessionLabel" class="muted">Memuat sesi admin...</p>
+      </div>
+      <div class="top-actions"><button id="refreshBtn" type="button" class="btn light">Refresh</button></div>
+    </header>
+
+    <div class="publish-page">
+      <section class="pub-note" aria-label="Mode operasi">
+        <div>
+          <span class="pub-kicker">Revision Operations</span>
+          <h2>Monitoring publish dan sinkronisasi TV</h2>
+          <p>Phase 4F-B3 membuka Publish Pilot dan Auto Sync hanya untuk MJHK E2E TV A. Publikasi global tetap tidak tersedia.</p>
+        </div>
+        <span class="pub-badge">PILOT ONLY</span>
+      </section>
+
+      <p id="status" class="pub-alert" role="status" aria-live="polite" hidden></p>
+
+      <section class="pub-summary" aria-label="Ringkasan revision">
+        <article class="pub-metric"><span>Global Active</span><strong id="globalRevision">—</strong><small id="globalNote">Belum dimuat</small></article>
+        <article class="pub-metric"><span>Pilot Desired</span><strong id="pilotDesired">—</strong><small>MJHK E2E TV A</small></article>
+        <article class="pub-metric"><span>Pilot Applied</span><strong id="pilotApplied">—</strong><small>ACK server</small></article>
+        <article class="pub-metric"><span>Pilot Sync</span><strong id="pilotSync">—</strong><small id="pilotSyncNote">Menunggu data</small></article>
+      </section>
+
+      <div class="pub-layout">
+        <section class="pub-card" aria-labelledby="pilotTitle">
+          <div class="pub-head"><div><span class="pub-kicker">Pilot Device</span><h2 id="pilotTitle">Pre-Publish Validation</h2></div><span class="pub-chip">4F-A2 RPC</span></div>
+          <div class="pub-pad">
+            <p class="pub-label">Target terkunci</p>
+            <strong id="pilotName">MJHK E2E TV A</strong>
+            <p id="pilotCode" class="pub-code">MJHK-6A1CCCFD7F842D6F</p>
+            <label class="pub-check"><input id="emptyPlaylistCheck" type="checkbox"> Izinkan playlist kosong khusus untuk pilot</label>
+            <p class="pub-help">Preflight memeriksa snapshot tanpa membuat revision. Jika playlist kosong, player menampilkan placeholder.</p>
+            <div class="pub-actions">
+              <button id="preflightBtn" type="button" class="btn primary">Jalankan Preflight</button>
+              <button id="publishPilotBtn" type="button" class="btn primary" disabled title="Jalankan preflight READY terlebih dahulu">Publish Pilot</button>
+            </div>
+            <section id="pilotConfirmPanel" class="pub-confirm" aria-labelledby="pilotConfirmTitle" hidden>
+              <h3 id="pilotConfirmTitle">Konfirmasi Publish Pilot</h3>
+              <p>Target tunggal: <strong>MJHK E2E TV A</strong>. Ini membuat revision baru berstatus draft dan mengirimnya ke satu device. TV MASJID dan global active tidak boleh berubah.</p>
+              <label for="publishSummary" class="pub-label">Catatan perubahan (wajib, 12-180 karakter)</label>
+              <textarea id="publishSummary" rows="2" maxlength="180" placeholder="Contoh: Uji running text terbaru setelah validasi"></textarea>
+              <label for="publishPhrase" class="pub-label">Ketik persis: PUBLISH MJHK E2E TV A</label>
+              <input id="publishPhrase" type="text" autocomplete="off" spellcheck="false" placeholder="PUBLISH MJHK E2E TV A">
+              <div class="pub-actions">
+                <button id="confirmPublishBtn" type="button" class="btn primary" disabled>Konfirmasi & Publish</button>
+                <button id="cancelPublishBtn" type="button" class="btn light">Batal</button>
+              </div>
+            </section>
+            <div id="publishProgress" class="pub-progress" role="status" aria-live="polite" hidden></div>
+            <div id="preflightPanel" class="pub-preflight" hidden>
+              <div class="pub-result-head"><strong id="preflightStatus">—</strong><span id="preflightMode" class="pub-code">—</span></div>
+              <div class="pub-result-cols">
+                <div><h3>Errors</h3><ul id="preflightErrors"></ul></div>
+                <div><h3>Warnings</h3><ul id="preflightWarnings"></ul></div>
+              </div>
+              <div class="pub-counts" id="preflightCounts" aria-label="Preflight counts"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="pub-card" aria-labelledby="scopeTitle">
+          <div class="pub-head"><div><span class="pub-kicker">Safety Boundary</span><h2 id="scopeTitle">Ruang lingkup publish</h2></div></div>
+          <div class="pub-pad pub-scope">
+            <div><strong>Pilot Publish</strong><p>Khusus MJHK E2E TV A. Revision uji berstatus draft, tanpa mengubah global active pointer.</p></div>
+            <div><strong>Global Publish</strong><p>Belum diaktifkan. <code>tv_admin_publish_config</code> tetap dilarang dari halaman 4F-B3.</p></div>
+            <div><strong>TV MASJID</strong><p>Dipantau read-only. Tidak menerima revision pilot.</p></div>
+          </div>
+        </section>
+      </div>
+
+      <section class="pub-card" aria-labelledby="syncTitle">
+        <div class="pub-head"><div><span class="pub-kicker">Phase 4F-B3 · Remote Commands</span><h2 id="syncTitle">Auto Sync &amp; Revision ACK</h2></div><span class="pub-chip">PILOT ONLY</span></div>
+        <div class="pub-pad pub-sync-panel">
+          <p>Setelah Publish Pilot, CMS mengantre <code>sync_now</code> lewat RPC atomik. Player memprosesnya tanpa reload seluruh halaman. Retry hanya mengirim Sync Now untuk revision yang sama.</p>
+          <div class="pub-sync-status"><div><small>Desired / Applied</small><strong id="syncRevisionState">Memuat...</strong></div><div><small>Antrean command</small><strong id="syncCommandState">Memuat...</strong></div></div>
+          <p id="syncOperationStatus" class="pub-progress" aria-live="polite">Menunggu status pilot.</p>
+          <div class="pub-actions"><button id="retrySyncBtn" class="btn primary" type="button" disabled>Retry Sync · Tanpa Publish</button><button id="refreshSyncBtn" class="btn light" type="button" disabled>Refresh Command</button></div>
+          <p class="pub-help">Command DONE bukan bukti revision berhasil. Sukses hanya jika desired_revision_id sama dengan applied_revision_id di Supabase. TV MASJID tidak ditargetkan.</p>
+        </div>
+      </section>
+
+      <section class="pub-card" aria-labelledby="devicesTitle">
+        <div class="pub-head"><div><span class="pub-kicker">Desired vs Applied</span><h2 id="devicesTitle">Status Revision Perangkat</h2></div><small id="devicesCount" class="muted">Memuat...</small></div>
+        <div class="pub-table-wrap">
+          <table class="pub-table"><thead><tr><th>Perangkat</th><th>Network</th><th>Desired</th><th>Applied</th><th>Sync</th></tr></thead>
+            <tbody id="deviceRows"><tr><td colspan="5">Memuat perangkat...</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section class="pub-card" aria-labelledby="historyTitle">
+        <div class="pub-head"><div><span class="pub-kicker">Revision History</span><h2 id="historyTitle">Riwayat Konfigurasi</h2></div><small class="muted">Maksimal 20 revision terbaru</small></div>
+        <div class="pub-table-wrap">
+          <table class="pub-table"><thead><tr><th>Revision</th><th>Status</th><th>Mode</th><th>Dibuat</th><th>Revision ID</th></tr></thead>
+            <tbody id="revisionRows"><tr><td colspan="5">Memuat revision...</td></tr></tbody></table>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0"></script>
+  <script src="../assets/js/supabase-client.js"></script>
+  <script src="tv-publish-revision.js"></script>
+</body>
+</html>

@@ -38,7 +38,8 @@ export function createRuntimeCommandDispatcher({
 
       if (
         status === "success" ||
-        status === "noop"
+        status === "noop" ||
+        status === "applied"
       ) {
         return {
           ok: true,
