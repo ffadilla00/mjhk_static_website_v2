@@ -1,3 +1,5 @@
+import { maySignPilotMedia } from "./pilot-media-entitlement.mjs";
+import { normalizeSupabaseSignedUrl } from "./signed-media-url.mjs";
 const VERSION = "0.1.2";
 const JSON_LIMIT = 32 * 1024;
 const PAIR_LIMIT = 16 * 1024;
@@ -193,38 +195,36 @@ export default {
       const mediaMatch = path.match(/^\/v1\/device\/media\/([0-9a-fA-F-]{36})$/);
       if (mediaMatch) {
         requireMethod(request, "GET");
-        await bootstrap(env, auth);
+        const verifiedBootstrap = await bootstrap(env, auth);
         const contentId = mediaMatch[1];
         if (!isUuid(contentId)) throw new HttpError(400, "invalid_content_id");
+        if (auth.deviceCode !== "MJHK-6A1CCCFD7F842D6F") {
+          throw new HttpError(403, "pilot_media_device_not_allowed");
+        }
+        if (!isUuid(verifiedBootstrap?.desired_revision_id)) {
+          throw new HttpError(403, "pilot_media_revision_not_assigned");
+        }
 
-        const content = await fetchPublishedContent(env, contentId);
+        const [content, desiredRevision] = await Promise.all([
+          fetchPublishedContent(env, contentId),
+          fetchRevisionForPilotMedia(env, verifiedBootstrap.desired_revision_id),
+        ]);
         if (!content) throw new HttpError(404, "content_not_found");
+        if (!maySignPilotMedia({
+          authenticatedDeviceCode: auth.deviceCode,
+          authenticatedBootstrap: verifiedBootstrap,
+          desiredRevision,
+          publishedContent: content,
+          requestedContentId: contentId,
+        })) throw new HttpError(403, "pilot_media_not_entitled");
 
-        if (content.storage_bucket && content.storage_path) {
-          const signed = await signObject(
-            env,
-            content.storage_bucket,
-            content.storage_path,
-            SIGNED_MEDIA_TTL,
-          );
-          return json({
-            content_id: content.id,
-            url: signed,
-            expires_in: SIGNED_MEDIA_TTL,
-            source: "signed_storage",
-          }, 200, requestId, request);
-        }
-
-        if (content.storage_url) {
-          return json({
-            content_id: content.id,
-            url: content.storage_url,
-            expires_in: null,
-            source: "external_or_legacy",
-          }, 200, requestId, request);
-        }
-
-        throw new HttpError(404, "content_media_missing");
+        const signed = await signObject(env, "tv-content", content.storage_path, SIGNED_MEDIA_TTL);
+        return json({
+          content_id: content.id,
+          url: signed,
+          expires_in: SIGNED_MEDIA_TTL,
+          source: "signed_storage",
+        }, 200, requestId, request);
       }
 
       throw new HttpError(404, "not_found");
@@ -325,6 +325,22 @@ async function rpc(env, name, payload) {
   return data ?? {};
 }
 
+async function fetchRevisionForPilotMedia(env, revisionId) {
+  // Read-only service lookup. The signed-media gate compares this entire
+  // revision to the desired pointer returned by authenticated bootstrap.
+  const qs = new URLSearchParams({
+    id: `eq.${revisionId}`,
+    select: "id,status,change_summary,snapshot",
+    limit: "1",
+  });
+  const res = await fetchTimed(`${env.SUPABASE_URL}/rest/v1/tv_config_revisions?${qs.toString()}`, {
+    headers: supabaseHeaders(env),
+  });
+  const data = safeJson(await res.text());
+  if (!res.ok) throw new HttpError(502, "upstream_revision_lookup_failed");
+  return Array.isArray(data) && data.length ? data[0] : null;
+}
+
 async function fetchPublishedContent(env, id) {
   const qs = new URLSearchParams({
     id: `eq.${id}`,
@@ -365,9 +381,14 @@ async function signObject(env, bucket, path, expiresIn) {
 
   const data = safeJson(await res.text());
   if (!res.ok || !data?.signedURL) throw new HttpError(502, "media_sign_failed");
-  return /^https:\/\//i.test(data.signedURL)
-    ? data.signedURL
-    : `${env.SUPABASE_URL}${data.signedURL}`;
+  // Storage commonly returns /object/sign/<bucket>/<path>?token=... .
+  // That path is relative to /storage/v1, NOT to the project origin.
+  // Do not return an unvalidated or publicly accessible fallback URL.
+  try {
+    return normalizeSupabaseSignedUrl(env.SUPABASE_URL, data.signedURL, bucket);
+  } catch {
+    throw new HttpError(502, "media_signed_url_invalid");
+  }
 }
 
 function supabaseHeaders(env, extra = {}) {

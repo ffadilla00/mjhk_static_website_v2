@@ -165,3 +165,49 @@
     height:180px;
   }
 }
+
+/* PHASE4F-C1A: read-only Website → TV candidate preview */
+.website-bridge-panel{margin-top:16px}
+.website-bridge-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.website-bridge-head p{font-size:12px;color:var(--muted);margin-top:5px;max-width:780px}
+.website-bridge-head .eyebrow{font-size:10px;font-weight:800;color:var(--green)}
+.website-status{margin:0 20px 8px;padding:10px 12px;background:#eff8f3;border-radius:9px;color:#185640;font-size:12px}
+.website-status-error{background:#fff0ee;color:#a4382c}
+.website-bridge-body{padding:2px 20px 20px}
+.website-bridge-section{margin-top:16px}
+.website-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.website-section-head h3{font-size:14px;margin:0}
+.website-muted{color:var(--muted);font-size:12px;margin:5px 0}
+.website-agenda-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.website-candidate-card,.website-finance-card{background:#fff;border:1px solid var(--border);border-radius:11px;overflow:hidden}
+.website-asset{background:#edf3ef;min-height:110px;display:flex;align-items:center;justify-content:center}
+.website-asset-link{display:block;width:100%;height:100%}
+.website-asset-link img{display:block;width:100%;height:auto;max-height:220px;object-fit:contain}
+.website-asset-missing{color:#996522;padding:16px;font-size:11px}
+.website-candidate-body{padding:12px}
+.website-candidate-body strong{display:block;margin:7px 0;font-size:13px;line-height:1.4}
+.website-source-badge{display:inline-block;font-size:9px;letter-spacing:.03em;color:#0b5b44;font-weight:800;background:#e9f4ef;padding:5px 7px;border-radius:6px}
+.website-footnote{font-size:10px;color:var(--muted);margin:9px 0 0}
+.website-more{margin-top:12px}
+.website-finance-card{padding:14px}
+.website-finance-card>strong{font-size:13px}
+.website-finance-pages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.website-finance-page{min-width:0}
+.website-finance-page .website-source-badge{margin-bottom:8px}
+.website-finance-page .website-asset{border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.website-empty{padding:20px;color:var(--muted);font-size:12px;background:#f6f9f7;border:1px dashed var(--border);border-radius:10px}
+.website-boundary{background:#f4f7f5;color:#425b50;padding:12px;font-size:11px;line-height:1.5;border-radius:9px;margin-top:18px}
+@media(max-width:1150px){.website-agenda-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.website-agenda-grid,.website-finance-pages{grid-template-columns:1fr}.website-section-head{align-items:start;flex-direction:column}}
+
+/* PHASE4F-C1B: candidate draft staging and review; never an active playlist. */
+.website-bridge-controls{border-top:1px solid var(--border);padding-top:10px;margin-top:10px;display:flex;flex-direction:column;gap:7px}
+.website-bridge-hint{font-size:11px;font-weight:700;color:#185640}
+.website-bridge-warning{font-size:11px;color:#a76019}
+.website-stage-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.website-stage-fields label{font-size:10px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.website-stage-fields input{width:100%;border:1px solid var(--border);border-radius:7px;background:white;padding:8px;font-size:12px;color:var(--text)}
+.website-stage-actions{display:flex;gap:7px;flex-wrap:wrap}
+.website-stage-btn{font-size:11px;padding:8px 10px;min-height:35px}
+.website-stage-btn:disabled{opacity:.5;cursor:not-allowed}
+.website-finance-page .website-bridge-controls{margin-top:12px}

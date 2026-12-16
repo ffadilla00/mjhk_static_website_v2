@@ -33,13 +33,14 @@
       <span class="menu-section-title">Operasional</span>
       <a class="menu-link" href="tv-devices.html">Devices</a>
       <a class="menu-link" href="tv-publish-revision.html">Publish &amp; Revision</a>
+      <a class="menu-link" href="tv-pilot-release.html">Aktivasi Pilot</a>
     </nav>
   </aside>
 
   <main class="content">
     <header class="topbar">
       <div>
-        <p class="eyebrow">MJHK TV CMS • Phase 4C-A</p>
+        <p class="eyebrow">MJHK TV CMS • Phase 4F-C1B · Website Content Staging</p>
         <h1>Slideshow Content</h1>
         <p id="adminIdentity" class="muted">Memuat sesi...</p>
       </div>
@@ -95,6 +96,31 @@
 
       <div id="contentGrid" class="content-grid">
         <div class="empty-card">Memuat content...</div>
+      </div>
+    </section>
+
+    <!-- PHASE4F-C1A: independent read-only Website → TV candidate preview -->
+    <section class="panel website-bridge-panel" id="websiteBridgePanel" aria-labelledby="websiteBridgeTitle">
+      <div class="panel-head website-bridge-head">
+        <div>
+          <p class="eyebrow">Phase 4F-C1B · Website → TV</p>
+          <h2 id="websiteBridgeTitle">Kandidat Otomatis dari Website</h2>
+          <p>Agenda publish mendatang dan laporan pekanan terbaru. Impor otomatis ke draft TV, review durasi dan urutan, lalu setujui atau kecualikan. Tidak perlu upload manual.</p>
+        </div>
+        <button id="websiteBridgeRefresh" class="btn light" type="button">Refresh Kandidat</button>
+      </div>
+      <div id="websiteBridgeStatus" class="website-status" role="status">Memuat kandidat...</div>
+      <div class="website-bridge-body">
+        <div class="website-bridge-section">
+          <div class="website-section-head"><h3>Agenda Kajian &amp; Dakwah</h3><span id="websiteAgendaCount" class="website-muted">Memuat...</span></div>
+          <div id="websiteAgendaGrid" class="website-agenda-grid" aria-live="polite"></div>
+          <button id="websiteAgendaMore" class="btn light website-more" type="button" hidden>Lihat semua kandidat</button>
+        </div>
+        <div class="website-bridge-section">
+          <div class="website-section-head"><h3>Laporan Keuangan Pekanan Terbaru</h3><span class="website-muted">Halaman 1 dan 2</span></div>
+          <div id="websiteFinanceGrid" aria-live="polite"></div>
+        </div>
+        <p class="website-boundary"><strong>Batas keamanan C1B:</strong> impor membuat <code>tv_content</code> berstatus draft dan <code>tv_playlist_items</code> NONAKTIF, scope selected hanya E2E TV A. Setujui tidak mengaktifkan playlist. Tidak membuat revision atau mengubah TV MASJID. Aktivasi menunggu pengujian filter perangkat pada Player (C1C).</p>
       </div>
     </section>
 
@@ -231,5 +257,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0"></script>
   <script src="../assets/js/supabase-client.js"></script>
   <script src="tv-content.js"></script>
+  <script type="module" src="tv-website-candidates.mjs"></script>
 </body>
 </html>

@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { sourceDetails,websiteSourceKey,safePublicAsset,imageMagic,newImmutablePath,
+         validateReview,isCurrentCopy,reviewState,PILOT_CODE } from '../admin/tv-website-bridge-core.mjs';
+let passes=0,fails=0;
+function check(name,fn){try{fn();console.log(`[PASS] ${name}`);passes++}catch(error){console.error(`[FAIL] ${name}: ${error.message}`);fails++}}
+const source='https://example.supabase.co';
+const agenda={kind:'kajian',id:'17',url:`${source}/storage/v1/object/public/poster-kajian/a.jpg`};
+const finance={kind:'keuangan',id:'5',pages:[`${source}/storage/v1/object/public/laporan-keuangan/p1.jpg`,`${source}/storage/v1/object/public/laporan-keuangan/p2.jpg`]};
+check('Agenda stable source key',()=>assert.equal(websiteSourceKey(agenda), 'agenda:17'));
+check('Finance two pages get distinct stable keys',()=>{assert.equal(websiteSourceKey(finance,1),'finance:5:p1');assert.equal(websiteSourceKey(finance,2),'finance:5:p2')});
+check('Finance source URL selected by page',()=>assert.equal(sourceDetails(finance,2).url,finance.pages[1]));
+check('Missing finance page is null, never borrowed from page 1',()=>assert.equal(sourceDetails({...finance,pages:[finance.pages[0],null]},2).url,null));
+check('Reject malformed or non-integer source ID',()=>{assert.throws(()=>websiteSourceKey({...agenda,id:'0'}));assert.throws(()=>websiteSourceKey({...agenda,id:'2:bad'}))});
+check('Allowed Storage public URL same origin',()=>assert.equal(safePublicAsset(agenda.url,'poster-kajian',source),agenda.url));
+check('Foreign host forbidden',()=>assert.equal(safePublicAsset('https://evil.example/storage/v1/object/public/poster-kajian/x.jpg','poster-kajian',source),null));
+check('Other Supabase bucket forbidden',()=>assert.equal(safePublicAsset(finance.pages[0],'poster-kajian',source),null));
+check('Reject http URL and credentials',()=>{assert.equal(safePublicAsset('http://example.supabase.co/storage/v1/object/public/poster-kajian/a','poster-kajian',source),null);assert.equal(safePublicAsset('https://user@example.supabase.co/storage/v1/object/public/poster-kajian/a','poster-kajian',source),null)});
+check('Reject public URL with query/hash',()=>assert.equal(safePublicAsset(`${agenda.url}?admin=1`,'poster-kajian',source),null));
+const adminId='5fab789a-1234-1234-1234-567812345678';
+const jpg=new Uint8Array([255,216,255,224,0,1,2,3]).buffer;
+const png=new Uint8Array([137,80,78,71,13,10,26,10,0]).buffer;
+check('JPEG magic detection',()=>assert.deepEqual(imageMagic(jpg),{ext:'jpg',mime:'image/jpeg'}));
+check('PNG magic detection',()=>assert.deepEqual(imageMagic(png),{ext:'png',mime:'image/png'}));
+check('Reject malformed image bytes',()=>assert.equal(imageMagic(new Uint8Array(32).buffer),null));
+check('Reject payload over 10MB',()=>assert.equal(imageMagic(new Uint8Array(10*1024*1024+1).buffer),null));
+check('Immutable path is source-scoped and page-specific',()=>assert.equal(newImmutablePath(sourceDetails(finance,2),'jpg','12345678-1234-1234-1234-123456789abc',adminId),`cms-slideshow/${adminId}/website-bridge/finance/5/p2/12345678-1234-1234-1234-123456789abc.jpg`));
+check('Reject path injection in extension',()=>assert.throws(()=>newImmutablePath(sourceDetails(agenda),'../jpg','12345678-1234-1234-1234-123456789abc',adminId)));
+check('Accept approval duration and order',()=>assert.deepEqual(validateReview('approved','18','602'),{decision:'approved',duration:18,order:602}));
+check('Reject invalid duration and order',()=>{assert.throws(()=>validateReview('approved',2,100));assert.throws(()=>validateReview('approved',15,0))});
+check('Reject unrecognized decision',()=>assert.throws(()=>validateReview('published',15,602)));
+const staged={status:'draft',storage_bucket:'tv-content',storage_path:'website-bridge/agenda/17/p1/test.jpg',metadata:{website_bridge:{source_url:agenda.url,decision:'approved'}}};
+check('Copy current when source URL matches',()=>assert.equal(isCurrentCopy(staged,sourceDetails(agenda)),true));
+check('Copy stale when source changes',()=>assert.equal(isCurrentCopy(staged,{...sourceDetails(agenda),url:'https://example.supabase.co/changed.jpg'}),false));
+check('Non-draft never considered current staging',()=>assert.equal(isCurrentCopy({...staged,status:'published'},sourceDetails(agenda)),false));
+check('Approval only maps to decision metadata, not published status',()=>assert.equal(reviewState(staged),'approved'));
+check('Pilot identity locked',()=>assert.equal(PILOT_CODE,'MJHK-6A1CCCFD7F842D6F'));
+console.log(`SUMMARY TEST PASS=${passes} FAIL=${fails} RESULT=${fails?'REVIEW':'CLEAN'}`);
+if(fails)process.exitCode=1;

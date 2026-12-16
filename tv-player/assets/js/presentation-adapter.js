@@ -1,3 +1,5 @@
+import { DeviceSessionStore } from "./device-session.js";
+import { checkPilotPlaylistSnapshot } from "./pilot-playlist-scope.mjs";
 const PLAYLIST_TYPES = Object.freeze([
   "image",
   "text",
@@ -75,6 +77,11 @@ export function adaptPresentationConfig(runtimeConfig) {
       "running_text"
     );
   }
+
+  // Fail closed for C1C3 projected pilot playlists, before any DOM rendering.
+  const deviceCode = typeof window === "undefined" ? null :
+    new DeviceSessionStore().load()?.deviceCode ?? null;
+  checkPilotPlaylistSnapshot(snapshot, deviceCode);
 
   const playlistItems = snapshot.playlist_items.map((item, index) =>
     adaptPlaylistItem(item, index)
@@ -189,6 +196,17 @@ function adaptPayload(type, payload, path) {
   assertPlainObject(payload, path);
 
   if (type === "image") {
+    if (Object.prototype.hasOwnProperty.call(payload, "media_content_id")) {
+      const mediaId = requireString(payload.media_content_id, `${path}.media_content_id`, 36);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(mediaId) ||
+          Object.prototype.hasOwnProperty.call(payload, "image_url")) {
+        throw new PresentationAdapterError("private_media_contract_invalid", "Media private wajib memakai content ID, tanpa public URL.", path);
+      }
+      return {
+        media_content_id: mediaId,
+        alt_text: requireString(payload.alt_text, `${path}.alt_text`, MAX_TITLE_LENGTH),
+      };
+    }
     return {
       image_url: requireHttpsUrl(payload.image_url, `${path}.image_url`),
       alt_text: requireString(payload.alt_text, `${path}.alt_text`, MAX_TITLE_LENGTH),

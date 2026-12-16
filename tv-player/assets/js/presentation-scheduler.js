@@ -6,7 +6,6 @@ export const PRESENTATION_STATES = Object.freeze([
 
 export function isScheduleActive(item, now = new Date()) {
   if (!item || typeof item !== "object") return false;
-  if (item.always_show === true) return true;
   const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
   const startMs = item.starts_at ? Date.parse(item.starts_at) : null;
   const endMs = item.ends_at ? Date.parse(item.ends_at) : null;

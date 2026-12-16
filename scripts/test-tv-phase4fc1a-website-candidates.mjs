@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { isoDate, safeHttpsUrl, daysBetween, jakartaDateKey, selectAgendaCandidates, selectLatestWeeklyFinance, MAX_AGENDA_CANDIDATES } from '../admin/tv-website-candidates-core.mjs';
+let ok=0,failed=0;
+function test(name,func){try{func();console.log(`[PASS] ${name}`);ok++}catch(e){console.error(`[FAIL] ${name}: ${e.message}`);failed++}}
+const now='2026-12-14';
+const row=(id,date,status='publish',poster_url='https://example.supabase.co/storage/v1/object/public/poster-kajian/test.jpg')=>({id,judul:`Kajian ${id}`,tanggal:date,status,poster_url});
+test('Jakarta date timezone',()=>assert.equal(jakartaDateKey('2026-12-13T18:00:00.000Z'),'2026-12-14'));
+test('exclude yesterday events',()=>assert.deepEqual(selectAgendaCandidates([row(1,'2026-12-13')],now),[]));
+test('include events today',()=>assert.equal(selectAgendaCandidates([row(1,now)],now).length,1));
+test('include upcoming events',()=>assert.equal(selectAgendaCandidates([row(1,'2026-12-20')],now).length,1));
+test('exclude draft agenda',()=>assert.equal(selectAgendaCandidates([row(1,now,'draft')],now).length,0));
+test('retain agenda with missing poster as visibly incomplete candidate',()=>assert.equal(selectAgendaCandidates([row(1,now,'publish',null)],now)[0].url,null));
+test('agenda sorted by date asc',()=>assert.equal(selectAgendaCandidates([row(2,'2026-12-20'),row(1,now)],now)[0].id,'1'));
+test('agenda candidate count limited',()=>assert.equal(selectAgendaCandidates(Array.from({length:30},(_,i)=>row(i,now)),now).length,MAX_AGENDA_CANDIDATES));
+test('reject http and javascript URLs',()=>{assert.equal(safeHttpsUrl('http://unsafe.example/x'),null);assert.equal(safeHttpsUrl('javascript:alert(1)'),null)});
+test('date string validation',()=>{assert.equal(isoDate('2026-02-30'),null);assert.equal(isoDate('2026-02-28'),'2026-02-28')});
+test('weekly period is exactly seven calendar dates',()=>assert.equal(daysBetween('2026-12-04','2026-12-10'),6));
+const finance=(id,start,end,status='publish',page2='https://example.supabase.co/storage/v1/object/public/laporan-keuangan/b.jpg')=>({id,periode_awal:start,periode_akhir:end,tanggal_publish:end,status,image_url:'https://example.supabase.co/storage/v1/object/public/laporan-keuangan/a.jpg',image_url_page_2:page2});
+test('latest completed weekly finance selected',()=>{const x=selectLatestWeeklyFinance([finance(1,'2026-11-27','2026-12-03'),finance(2,'2026-12-04','2026-12-10')],now);assert.equal(x.id,'2');assert.equal(x.pages.length,2)});
+test('exclude monthly finance',()=>assert.equal(selectLatestWeeklyFinance([finance(1,'2026-12-01','2026-12-31')],now),null));
+test('exclude future finance period',()=>assert.equal(selectLatestWeeklyFinance([finance(1,'2026-12-15','2026-12-21')],now),null));
+test('exclude draft finance',()=>assert.equal(selectLatestWeeklyFinance([finance(1,'2026-12-04','2026-12-10','draft')],now),null));
+test('support one-page finance',()=>assert.equal(selectLatestWeeklyFinance([finance(1,'2026-12-04','2026-12-10','publish',null)],now).pages.length,1));
+console.log(`SUMMARY TEST PASS=${ok} FAIL=${failed} RESULT=${failed?'REVIEW':'CLEAN'}`);
+if(failed) process.exitCode=1;

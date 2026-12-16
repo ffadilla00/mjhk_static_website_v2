@@ -1,3 +1,4 @@
+import { PrivateMediaResolver } from "./private-media-resolver.mjs";
 import {
   activePlaylistItems,
   runningTextLine,
@@ -19,8 +20,9 @@ export class PresentationBinder {
   #index = 0;
   #timer = null;
   #started = false;
+  #mediaResolver;
 
-  constructor({root, stage, runningText, emptyBehavior="preserve", nowProvider=()=>new Date()}) {
+  constructor({root, stage, runningText, emptyBehavior="preserve", nowProvider=()=>new Date(), mediaResolver=null}) {
     assertElement(root, "root");
     assertElement(stage, "stage");
     assertElement(runningText, "runningText");
@@ -29,6 +31,7 @@ export class PresentationBinder {
     this.runningText = runningText;
     this.emptyBehavior = emptyBehavior;
     this.nowProvider = nowProvider;
+    this.#mediaResolver = mediaResolver || new PrivateMediaResolver();
   }
 
   setConfig(config) {
@@ -36,6 +39,7 @@ export class PresentationBinder {
       throw new PresentationBindingError("presentation_config_invalid","Typed presentation config invalid.");
     if (!Object.isFrozen(config))
       throw new PresentationBindingError("presentation_config_not_frozen","Binder only accepts immutable typed config.");
+    if (this.#config?.revision_id !== config.revision_id) this.#mediaResolver.clear();
     this.#config = config;
     this.#index = 0;
     this.#refreshItems();
@@ -86,12 +90,15 @@ export class PresentationBinder {
 
     const item = this.#items[this.#index];
 
-    this.stage.replaceChildren(renderItem(item));
+    this.stage.replaceChildren(renderItem(item, this.#mediaResolver, this.#config.revision_id));
 
     this.root.dataset.presentationFullscreen = item.fullscreen ? "true" : "false";
     this.root.dataset.presentationContentActive = "true";
     this.root.dataset.presentationContentType = item.type;
-    this.root.dataset.presentationContentId = item.id;
+    // Heartbeat tv_devices.current_content_id references tv_content.id.
+    // The slideshow item.id identifies tv_playlist_items.id instead.
+    this.root.dataset.presentationContentId =
+      item.payload?.media_content_id ?? item.id;
 
     this.#scheduleNext(item.duration_seconds);
   }
@@ -123,12 +130,13 @@ export class PresentationBinder {
 
   #scheduleNext(seconds) {
     this.#clearTimer();
-    if (!this.#started || this.#items.length <= 1) return;
-
+    if (!this.#started) return;
+    // With a single private slide, re-render before a 600s signed URL expires.
+    const delayMs = this.#items.length === 1 ? 520000 : seconds * 1000;
     this.#timer = setTimeout(() => {
-      this.#index = (this.#index + 1) % this.#items.length;
+      if (this.#items.length > 1) this.#index = (this.#index + 1) % this.#items.length;
       this.render();
-    }, seconds * 1000);
+    }, delayMs);
   }
 
   #clearTimer() {
@@ -139,17 +147,17 @@ export class PresentationBinder {
   }
 }
 
-function renderItem(item) {
+function renderItem(item, mediaResolver, revisionId) {
   const article = document.createElement("article");
   article.className = `mjhk-bound-content mjhk-bound-content--${item.type}`;
   article.dataset.contentId = item.id;
 
   if (item.type === "image") {
-    article.append(makeImage(item.payload.image_url, item.payload.alt_text));
+    article.append(makeImage(item.payload, item.payload.alt_text, mediaResolver, revisionId));
   } else if (item.type === "text") {
     article.append(makeText(item.payload.heading, item.payload.body));
   } else if (item.type === "image_text") {
-    const image = makeImage(item.payload.image_url, item.title);
+    const image = makeImage(item.payload, item.title, mediaResolver, revisionId);
     image.classList.add("mjhk-bound-content__image");
     article.append(image, makeText(item.payload.heading, item.payload.body));
   } else {
@@ -162,9 +170,18 @@ function renderItem(item) {
   return article;
 }
 
-function makeImage(src, alt) {
+function makeImage(payload, alt, resolver, revisionId) {
   const image = document.createElement("img");
-  image.src = src;
+  if (payload.media_content_id) {
+    // Resolve only after DOM mount. Signed URL never enters LKG or snapshot.
+    void resolver.resolve(payload.media_content_id, revisionId).then(url => {
+      if (image.isConnected) image.src = url;
+    }).catch(() => {
+      if (image.isConnected) image.dispatchEvent(new Event("error"));
+    });
+  } else {
+    image.src = payload.image_url;
+  }
   image.alt = alt || "";
   image.decoding = "async";
   image.loading = "eager";

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>C1C.4 Pilot Release Gate — MJHK TV</title>
+  <link rel="stylesheet" href="tv-admin.css">
+  <link rel="stylesheet" href="tv-pilot-release.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><img src="../assets/images/logo-mjhk.png" alt="Logo MJHK"><div><strong>Admin MJHK</strong><span>TV CMS</span></div></div>
+    <nav class="menu" aria-label="Navigasi TV">
+      <a class="menu-link" href="index.html">← Dashboard Admin</a>
+      <a class="menu-link" href="tv.html">Dashboard TV</a>
+      <span class="menu-section-title">Konten</span>
+      <a class="menu-link" href="tv-content.html">Slideshow</a>
+      <a class="menu-link" href="tv-running-text.html">Running Text</a>
+      <span class="menu-section-title">Operasional</span>
+      <a class="menu-link" href="tv-devices.html">Devices</a>
+      <a class="menu-link" href="tv-publish-revision.html">Publish &amp; Revision</a>
+      <a class="menu-link active" href="tv-pilot-release.html" aria-current="page">C1C.4 Pilot Release Gate</a>
+    </nav>
+  </aside>
+  <main class="content">
+    <header class="topbar"><div><p class="eyebrow">MJHK TV · PHASE 4F-C1C.4</p><h1>Controlled Pilot Activation</h1><p id="identity" class="muted">Memeriksa sesi...</p></div>
+      <div class="top-actions"><button id="refreshGate" class="btn light" type="button">Periksa Ulang</button></div></header>
+    <section class="release-card">
+      <p class="release-sub">Target tunggal: MJHK E2E TV A. Dua halaman laporan keuangan terbaru, 20 detik dan 15 detik. Publikasi revision dilakukan terpisah.</p>
+      <p id="message" class="release-message" role="status" aria-live="polite">Memuat Release Gate...</p>
+      <div class="release-metrics">
+        <div><span>Release Gate</span><strong id="gateStatus">MEMERIKSA</strong></div>
+        <div><span>Desired / Applied</span><strong id="revisionStatus">—</strong></div>
+        <div><span>Item aktif</span><strong id="itemStatus">—</strong></div>
+        <div><span>TV MASJID / Global</span><strong id="safetyStatus">—</strong></div>
+      </div>
+      <h2>Konten terpilih</h2>
+      <div id="items" class="release-items">—</div>
+      <h2>Persiapan operasional</h2>
+      <label class="release-check"><input type="checkbox" id="workerVerified"> Gateway C1C.2 sudah di-deploy dan endpoint lama (health, bootstrap, command) telah diuji.</label>
+      <label class="release-check"><input type="checkbox" id="simulatorReady"> Player E2E TV A pada port 5503 siap menguji media private tanpa refresh manual.</label>
+      <label class="release-check"><input type="checkbox" id="pilotOnly"> Saya memahami aktivasi hanya mengubah dua draft dan dua playlist pilot. Tidak membuat revision atau perintah Sync Now.</label>
+      <p class="release-sub">Aktivasi tidak membuktikan Gateway sudah di-deploy. Centang hanya setelah pengujian sebenarnya selesai.</p>
+      <label class="release-field" for="typedConfirmation">Ketik persis: <code>ACTIVATE MJHK E2E TV A FINANCE 2 PAGES</code></label>
+      <input id="typedConfirmation" class="release-input" autocomplete="off" spellcheck="false" placeholder="Ketik konfirmasi aktivasi">
+      <div class="release-actions">
+        <button type="button" class="btn primary" id="activate" disabled>Aktifkan 2 Playlist Pilot</button>
+        <a class="release-link" href="tv-publish-revision.html">Lanjut ke Publish &amp; Revision</a>
+      </div>
+      <hr>
+      <h2>Pembatalan sebelum Publish</h2>
+      <p class="release-sub">Hanya tersedia selama Desired dan Applied masih menunjuk revision lama, serta revision tersebut belum memuat kedua konten. Setelah Publish Pilot, pembatalan ini otomatis ditolak server.</p>
+      <label class="release-field" for="cancelPhrase">Ketik persis: <code>CANCEL MJHK E2E TV A FINANCE BEFORE PUBLISH</code></label>
+      <input id="cancelPhrase" class="release-input" autocomplete="off" spellcheck="false" placeholder="Ketik konfirmasi pembatalan">
+      <button type="button" class="btn light" id="cancel" disabled>Batalkan Aktivasi Sebelum Publish</button>
+      <details><summary>Detail Release Gate</summary><pre id="gateDetail">—</pre></details>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0"></script>
+  <script src="../assets/js/supabase-client.js"></script>
+  <script type="module" src="tv-pilot-release.mjs"></script>
+</body>
+</html>
