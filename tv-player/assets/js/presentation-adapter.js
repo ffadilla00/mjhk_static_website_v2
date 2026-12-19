@@ -91,6 +91,16 @@ export function adaptPresentationConfig(runtimeConfig) {
     adaptRunningText(item, index)
   );
 
+  const displayProfiles = optionalArray(snapshot.display_profiles, "display_profiles");
+  const displayProfile = displayProfiles.find((profile) => profile?.is_default === true) ||
+    displayProfiles[0] || null;
+  const systemSettings = optionalObject(snapshot.system_settings, "system_settings");
+  const prayerRules = optionalArray(snapshot.prayer_rules, "prayer_rules");
+  const stateAssets = optionalArray(snapshot.state_assets, "state_assets");
+  const stateDefinitions = optionalArray(snapshot.state_definitions, "state_definitions");
+  const audioRules = optionalArray(snapshot.audio_rules, "audio_rules");
+  const content = optionalArray(snapshot.content, "content");
+
   const output = {
     schema_version: 1,
     revision_id: runtimeConfig.revision_id,
@@ -99,6 +109,13 @@ export function adaptPresentationConfig(runtimeConfig) {
     adapted_at: new Date().toISOString(),
     playlist_items: playlistItems,
     running_text: runningText,
+    system_settings: systemSettings,
+    display_profile: displayProfile,
+    prayer_rules: prayerRules,
+    state_assets: stateAssets,
+    state_definitions: stateDefinitions,
+    audio_rules: audioRules,
+    content,
   };
 
   return deepFreeze(output);
@@ -229,7 +246,9 @@ function adaptPayload(type, payload, path) {
   }
 
   if (type === "image_text") {
-    const imageUrl = requireHttpsUrl(payload.image_url, `${path}.image_url`);
+    const image = Object.prototype.hasOwnProperty.call(payload, "media_content_id")
+      ? { media_content_id: requireUuid(payload.media_content_id, `${path}.media_content_id`) }
+      : { image_url: requireHttpsUrl(payload.image_url, `${path}.image_url`) };
     const heading = requireString(payload.heading, `${path}.heading`, MAX_HEADING_LENGTH);
     const body = requireString(payload.body, `${path}.body`, MAX_BODY_LENGTH);
 
@@ -242,7 +261,7 @@ function adaptPayload(type, payload, path) {
     }
 
     return {
-      image_url: imageUrl,
+      ...image,
       heading,
       body,
     };
@@ -253,6 +272,33 @@ function adaptPayload(type, payload, path) {
     `Playlist type tidak didukung: ${type}`,
     path
   );
+}
+
+function optionalArray(value, path) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw new PresentationAdapterError("array_required", `${path} harus array.`, path);
+  }
+  return value.map((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new PresentationAdapterError("object_required", `${path}[${index}] harus object.`, `${path}[${index}]`);
+    }
+    return item;
+  });
+}
+
+function optionalObject(value, path) {
+  if (value === undefined || value === null) return {};
+  assertPlainObject(value, path);
+  return value;
+}
+
+function requireUuid(value, path) {
+  const normalized = requireString(value, path, 36);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(normalized)) {
+    throw new PresentationAdapterError("uuid_invalid", `${path} harus UUID valid.`, path);
+  }
+  return normalized;
 }
 
 function adaptRunningText(item, index) {

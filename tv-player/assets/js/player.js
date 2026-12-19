@@ -8,6 +8,7 @@ import {
   scaleStage,
   setPrayerPanelPosition,
   updateClock,
+  applyRuntimePresentationConfig,
 } from "./ui.js";
 
 import { createPresentationPlayerBridge } from "./presentation-player-bridge.js";
@@ -54,6 +55,14 @@ const refs = {
 const engine = new TVStateEngine();
 
 const presentationBridge = createPresentationPlayerBridge();
+
+window.addEventListener("mjhk:tv-config-applied", (event) => {
+  applyRuntimePresentationConfig(refs, event.detail?.config || null);
+  renderState(engine.snapshot(), refs);
+});
+window.addEventListener("mjhk:state-assets-ready", () => {
+  renderState(engine.snapshot(), refs);
+});
 const revisionStartupPromise =
   startRevisionStartupSync({ presentationBridge });
 

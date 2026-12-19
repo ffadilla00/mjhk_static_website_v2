@@ -17,6 +17,7 @@ export function checkPilotPlaylistSnapshot(snapshot, deviceCode) {
   if (!Array.isArray(snapshot.playlist_item_devices)) deny("pilot_relations_missing");
   for (const item of items) {
     if (!item || item.device_scope !== "selected" || item.active !== true ||
+        item.always_show !== false ||
         item.type !== "image" || !UUID.test(String(item.id || "")) ||
         !UUID.test(String(item.content_id || "")) ||
         item.content_id !== item.payload?.media_content_id ||

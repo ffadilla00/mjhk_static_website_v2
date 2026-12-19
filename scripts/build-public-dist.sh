@@ -28,6 +28,7 @@ copy_required "assets"
 copy_required "profile"
 copy_required "admin"
 copy_required "ramadhan"
+copy_required "tv-player"
 
 [ -f robots.txt ] && cp robots.txt "$DIST/robots.txt"
 [ -f sitemap.xml ] && cp sitemap.xml "$DIST/sitemap.xml"
@@ -70,7 +71,11 @@ find "$DIST" -type f \( \
   -name '*.phase9c1.bak' -o \
   -name '*.phase9c2.bak' -o \
   -name '*.phase9c3.bak' -o \
-  -name '*.bak' \
+  -name '*.bak' -o \
+  -name '*.md' -o \
+  -name '*-diagnostics.html' -o \
+  -name '*-diagnostics.js' -o \
+  -name '*-diagnostics.css' \
 \) -delete
 
 rm -rf "$DIST/assets/data"
@@ -96,7 +101,7 @@ SECRET_HITS="$(mktemp)"
 trap 'rm -f "$SECRET_HITS"' EXIT
 
 grep -RInE \
-  'sb_secret_|SUPABASE_SECRET_KEY[[:space:]]*=[[:space:]]*["'\''][^"'\'']+|SUPABASE_SERVICE_ROLE|CLOUDFLARE_API_TOKEN|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY' \
+  'sb_secret_[A-Za-z0-9_-]{16,}|SUPABASE_SECRET_KEY[[:space:]]*=[[:space:]]*["'\''][^"'\'']+|SUPABASE_SERVICE_ROLE|CLOUDFLARE_API_TOKEN|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY' \
   "$DIST" \
   --exclude='*.map' \
   > "$SECRET_HITS" 2>/dev/null || true

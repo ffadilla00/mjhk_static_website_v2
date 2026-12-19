@@ -16,6 +16,29 @@
   background: var(--cfg-stage-bg, #f6f0df);
 }
 
+.mjhk-bound-home {
+  min-height: 100%;
+  display: grid;
+  place-content: center;
+  gap: 12px;
+  padding: 64px;
+  text-align: center;
+  color: var(--cfg-prayer-title, #13231c);
+  background: var(--cfg-stage-bg, #f6f0df);
+}
+
+.mjhk-bound-home h1 {
+  margin: 0;
+  font-size: 54px;
+  letter-spacing: -.03em;
+}
+
+.mjhk-bound-home p {
+  margin: 0;
+  font-size: 24px;
+  color: color-mix(in srgb, var(--cfg-prayer-title, #13231c) 70%, transparent);
+}
+
 #tvStage[data-presentation-content-active="true"] .presentation-mount {
   display: block;
 }

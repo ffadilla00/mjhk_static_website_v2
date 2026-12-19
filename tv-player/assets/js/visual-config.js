@@ -160,13 +160,23 @@ export const VISUAL_CONFIG = Object.freeze({
   }),
 });
 
+let runtimeStatePolicies = new Map();
+
+export function setRuntimeStatePolicies(policies) {
+  runtimeStatePolicies = policies instanceof Map ? new Map(policies) : new Map();
+}
+
 export function getStateScreenPolicy(stateCode) {
-  return VISUAL_CONFIG.stateScreens[stateCode] || {
+  const base = VISUAL_CONFIG.stateScreens[stateCode] || {
     owner: "mjhk",
     customizable: false,
     renderMode: "template",
     assetUrl: null,
     audioCue: null,
+  };
+  return {
+    ...base,
+    ...(runtimeStatePolicies.get(stateCode) || {}),
   };
 }
 

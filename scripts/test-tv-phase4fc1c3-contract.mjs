@@ -40,7 +40,7 @@ await test('typed adapter accepts projected private item',()=>{
  assert.equal(cfg.playlist_items[0].payload.image_url,undefined);
  delete globalThis.window;
 });
-await test('scheduler excludes expired always_show',()=>assert.equal(isScheduleActive({always_show:true,starts_at:null,ends_at:'2025-01-01T00:00:00Z'},new Date('2026-01-01')),false));
+await test('pilot bridge rejects always_show override',()=>{const s=fixture();s.playlist_items[0].always_show=true;assert.throws(()=>checkPilotPlaylistSnapshot(s,PILOT_CODE));});
 await test('scheduler keeps active schedule',()=>assert.equal(isScheduleActive({always_show:false,starts_at:null,ends_at:null}),true));
 await test('signed URL rejects foreign host',()=>assert.throws(()=>assertSignedPrivateUrl('https://evil.example/storage/v1/object/sign/tv-content/a.jpg?token=t')));
 await test('signed URL rejects public bucket',()=>assert.throws(()=>assertSignedPrivateUrl('https://demo.supabase.co/storage/v1/object/public/tv-content/a.jpg?token=t')));

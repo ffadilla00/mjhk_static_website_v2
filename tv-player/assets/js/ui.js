@@ -2,7 +2,10 @@ import {
   VISUAL_CONFIG,
   getStateScreenPolicy,
   shouldShowRunningText,
+  setRuntimeStatePolicies,
 } from "./visual-config.js";
+import { calculatePrayerRows } from "./prayer-calculation.js";
+import { PrivateMediaResolver } from "./private-media-resolver.mjs";
 
 const DEFAULT_PRAYERS = Object.freeze([
   ["Subuh", "04:33"],
@@ -26,6 +29,8 @@ const RAMADAN_PRAYERS = Object.freeze([
 ]);
 
 let lastVisualState = null;
+let activeRuntime = null;
+let stateMediaResolver = null;
 
 export function scaleStage(stage) {
   const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
@@ -69,14 +74,56 @@ export function applyVisualConfig(refs, config = VISUAL_CONFIG) {
   setPrayerPanelPosition(refs, config.layout.prayerPanelPosition);
 }
 
+export function applyRuntimePresentationConfig(refs, typedConfig) {
+  const profile = typedConfig?.display_profile || {};
+  const settings = typedConfig?.system_settings || {};
+  const theme = profile.theme || {};
+  const mapped = {
+    identity: {
+      ...VISUAL_CONFIG.identity,
+      mosqueName: settings.mosque_name || settings.mosqueName || VISUAL_CONFIG.identity.mosqueName,
+      mosqueAddress: settings.mosque_address || settings.mosqueAddress || VISUAL_CONFIG.identity.mosqueAddress,
+      logoUrl: settings.logo_url || settings.logoUrl || VISUAL_CONFIG.identity.logoUrl,
+    },
+    layout: {
+      ...VISUAL_CONFIG.layout,
+      prayerPanelPosition: profile.prayer_panel_side || profile.prayerPanelPosition || VISUAL_CONFIG.layout.prayerPanelPosition,
+    },
+    theme: {
+      ...VISUAL_CONFIG.theme,
+      headerBackground: theme.header_bg || VISUAL_CONFIG.theme.headerBackground,
+      headerText: theme.header_text || VISUAL_CONFIG.theme.headerText,
+      runningBackground: theme.running_bg || VISUAL_CONFIG.theme.runningBackground,
+      runningText: theme.running_text || VISUAL_CONFIG.theme.runningText,
+      runningLabelBackground: theme.running_label_bg || VISUAL_CONFIG.theme.runningLabelBackground,
+      runningLabelText: theme.running_label_text || VISUAL_CONFIG.theme.runningLabelText,
+      prayerPanelBackground: theme.prayer_panel_bg || VISUAL_CONFIG.theme.prayerPanelBackground,
+      prayerRowBackground: theme.prayer_row_bg || VISUAL_CONFIG.theme.prayerRowBackground,
+      prayerTitleText: theme.prayer_title_text || VISUAL_CONFIG.theme.prayerTitleText,
+      prayerTimeText: theme.prayer_time_text || VISUAL_CONFIG.theme.prayerTimeText,
+      prayerHighlightBackground: theme.prayer_highlight_bg || VISUAL_CONFIG.theme.prayerHighlightBackground,
+      prayerHighlightTitle: theme.prayer_highlight_title || VISUAL_CONFIG.theme.prayerHighlightTitle,
+      prayerHighlightTime: theme.prayer_highlight_time || VISUAL_CONFIG.theme.prayerHighlightTime,
+      stageBackground: theme.canvas_bg || VISUAL_CONFIG.theme.stageBackground,
+      accent: theme.accent || VISUAL_CONFIG.theme.accent,
+    },
+  };
+
+  activeRuntime = typedConfig;
+  applyVisualConfig(refs, mapped);
+  hydrateRuntimeStateAssets(typedConfig);
+  renderPrayerRows(refs.prayerRows, false, new Date(), typedConfig);
+}
+
 export function setPrayerPanelPosition(refs, position) {
   const resolved = position === "right" ? "right" : "left";
   refs.tvBody.dataset.prayerPosition = resolved;
   refs.prayerPositionSelect.value = resolved;
 }
 
-export function renderPrayerRows(container, ramadanMode, now = new Date()) {
-  const source = ramadanMode ? RAMADAN_PRAYERS : DEFAULT_PRAYERS;
+export function renderPrayerRows(container, ramadanMode, now = new Date(), runtime = activeRuntime) {
+  const source = runtime ? calculatePrayerRows(runtime, now) :
+    (ramadanMode ? RAMADAN_PRAYERS : DEFAULT_PRAYERS);
   const highlightedName = getNextPrayerName(source, now);
 
   container.innerHTML = source.map(([name, time]) => `
@@ -115,13 +162,37 @@ export function renderState(snapshot, refs) {
   const runningTextVisible = shouldShowRunningText(snapshot.state);
   refs.tvStage.classList.toggle("running-text-hidden", !runningTextVisible);
 
-  renderPrayerRows(refs.prayerRows, snapshot.ramadanMode, new Date());
+  renderPrayerRows(refs.prayerRows, snapshot.ramadanMode, new Date(), activeRuntime);
   refs.ramadanToggle.checked = snapshot.ramadanMode;
 
   if (lastVisualState !== snapshot.state && definition.overlay) {
     restartStateTransition(refs.stateOverlay);
   }
   lastVisualState = snapshot.state;
+}
+
+async function hydrateRuntimeStateAssets(typedConfig) {
+  const assets = Array.isArray(typedConfig?.state_assets) ? typedConfig.state_assets : [];
+  const contentById = new Map((typedConfig?.content || []).map((item) => [String(item.id), item]));
+  const policies = new Map();
+  if (!stateMediaResolver) stateMediaResolver = new PrivateMediaResolver();
+
+  for (const asset of assets) {
+    if (asset?.enabled === false || !asset?.state_code) continue;
+    const content = asset.content_id ? contentById.get(String(asset.content_id)) : null;
+    const mediaId = asset.content_id && content?.content_type === "image" ? String(asset.content_id) : null;
+    let assetUrl = asset.asset_url || asset.storage_url || null;
+    if (mediaId) {
+      try {
+        assetUrl = await stateMediaResolver.resolve(mediaId, typedConfig.revision_id);
+      } catch {
+        assetUrl = null;
+      }
+    }
+    policies.set(asset.state_code, { assetUrl });
+  }
+  setRuntimeStatePolicies(policies);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mjhk:state-assets-ready"));
 }
 
 export function updateClock(timeEl, dateEl, hijriEl) {

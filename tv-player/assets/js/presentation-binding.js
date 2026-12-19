@@ -18,6 +18,7 @@ export class PresentationBinder {
   #state = "NORMAL";
   #items = [];
   #index = 0;
+  #homeVisible = true;
   #timer = null;
   #started = false;
   #mediaResolver;
@@ -42,6 +43,7 @@ export class PresentationBinder {
     if (this.#config?.revision_id !== config.revision_id) this.#mediaResolver.clear();
     this.#config = config;
     this.#index = 0;
+    this.#homeVisible = true;
     this.#refreshItems();
     this.render();
   }
@@ -49,9 +51,11 @@ export class PresentationBinder {
   setPresentationState(state) {
     if (!PRESENTATION_STATES.includes(state))
       throw new PresentationBindingError("presentation_state_invalid",`Unknown presentation state: ${state}`);
+    if (this.#state === state) return;
     this.#state = state;
     this.root.dataset.presentationState = state;
     this.#index = 0;
+    this.#homeVisible = true;
     this.#refreshItems();
     this.render();
   }
@@ -61,7 +65,17 @@ export class PresentationBinder {
 
   next() {
     if (this.#state !== "NORMAL" || this.#items.length === 0) return;
-    this.#index = (this.#index + 1) % this.#items.length;
+    if (this.#homeVisible) {
+      this.#homeVisible = false;
+      this.#index = 0;
+      this.render();
+      return;
+    }
+    if (this.#index >= this.#items.length - 1) {
+      this.#homeVisible = true;
+    } else {
+      this.#index += 1;
+    }
     this.render();
   }
 
@@ -73,6 +87,7 @@ export class PresentationBinder {
       this.#clearTimer();
       this.root.dataset.presentationFullscreen = "false";
       this.root.dataset.presentationContentActive = "false";
+      this.#clearContentIdentity();
       return;
     }
 
@@ -82,7 +97,17 @@ export class PresentationBinder {
       this.#clearTimer();
       this.root.dataset.presentationFullscreen = "false";
       this.root.dataset.presentationContentActive = "false";
+      this.#clearContentIdentity();
       if (this.emptyBehavior === "clear") this.stage.replaceChildren();
+      return;
+    }
+
+    if (this.#homeVisible) {
+      this.#renderHome();
+      this.root.dataset.presentationFullscreen = "false";
+      this.root.dataset.presentationContentActive = "false";
+      this.#clearContentIdentity();
+      this.#scheduleHome();
       return;
     }
 
@@ -104,15 +129,25 @@ export class PresentationBinder {
   }
 
   meta() {
+    const contentActive = this.root.dataset.presentationContentActive === "true";
     return {
       state: this.#state,
       active_playlist_count: this.#items.length,
       current_index: this.#items.length ? this.#index : null,
       current_type: this.#items[this.#index]?.type ?? null,
+      content_id: contentActive ? this.root.dataset.presentationContentId ?? null : null,
+      slide_index: contentActive ? this.#index : null,
+      total_slides: this.#items.length,
       fullscreen: this.root.dataset.presentationFullscreen === "true",
       running_text_active: Boolean(this.runningText.textContent?.trim()),
       started: this.#started,
+      home: this.#homeVisible,
     };
+  }
+
+  #clearContentIdentity() {
+    delete this.root.dataset.presentationContentType;
+    delete this.root.dataset.presentationContentId;
   }
 
   #refreshItems() {
@@ -131,12 +166,36 @@ export class PresentationBinder {
   #scheduleNext(seconds) {
     this.#clearTimer();
     if (!this.#started) return;
-    // With a single private slide, re-render before a 600s signed URL expires.
-    const delayMs = this.#items.length === 1 ? 520000 : seconds * 1000;
+    const delayMs = seconds * 1000;
     this.#timer = setTimeout(() => {
-      if (this.#items.length > 1) this.#index = (this.#index + 1) % this.#items.length;
+      if (this.#index >= this.#items.length - 1) {
+        this.#homeVisible = true;
+      } else {
+        this.#index += 1;
+      }
       this.render();
     }, delayMs);
+  }
+
+  #scheduleHome() {
+    this.#clearTimer();
+    if (!this.#started) return;
+    this.#timer = setTimeout(() => {
+      this.#homeVisible = false;
+      this.#index = 0;
+      this.render();
+    }, homeDurationSeconds(this.#config) * 1000);
+  }
+
+  #renderHome() {
+    const home = document.createElement("article");
+    home.className = "mjhk-bound-home";
+    const title = document.createElement("h1");
+    title.textContent = "Masjid Jami' Harapan Kita";
+    const body = document.createElement("p");
+    body.textContent = "Jadwal waktu salat dan informasi masjid";
+    home.append(title, body);
+    this.stage.replaceChildren(home);
   }
 
   #clearTimer() {
@@ -145,6 +204,11 @@ export class PresentationBinder {
       this.#timer = null;
     }
   }
+}
+
+function homeDurationSeconds(config) {
+  const value = Number(config?.display_profile?.home_duration_seconds ?? 10);
+  return Number.isInteger(value) && value >= 3 && value <= 120 ? value : 10;
 }
 
 function renderItem(item, mediaResolver, revisionId) {

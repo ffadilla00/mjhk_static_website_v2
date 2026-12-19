@@ -59,6 +59,11 @@ export function createPresentationPlayerBridge() {
 
       currentTypedConfig = typedConfig;
       markReady(typedConfig);
+      if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("mjhk:tv-config-applied", {
+          detail: Object.freeze({ config: typedConfig }),
+        }));
+      }
 
       return getSafeMeta();
     } catch (error) {
