@@ -19,8 +19,19 @@ const state = {
   session: null,
   systemSettings: null,
   prayerRules: [],
+  globalBaseline: null,
+  ruleBaseline: null,
 };
 
+// Compare normalized form values, including nested JSON independent of key order.
+function canonicalForm(value) {
+  if(Array.isArray(value))return "["+value.map(canonicalForm).join(",")+"]";
+  if(value!==null&&typeof value==="object")return "{"+Object.keys(value).sort().map(key=>JSON.stringify(key)+":"+canonicalForm(value[key])).join(",")+"}";
+  return JSON.stringify(value);
+}
+function ruleFormSnapshot(updates) {
+  return canonicalForm(updates.map(({prayerCode,payload})=>({prayerCode,payload})));
+}
 function showStatus(message, isError = false) {
   const el = $("status");
   el.hidden = false;
@@ -152,6 +163,8 @@ function fillSystemSettings(row) {
     row.jumat_prayer_duration_minutes ?? "";
 
   updateJumatDurationState();
+  state.globalBaseline=null;
+  try{state.globalBaseline=canonicalForm(buildGlobalPayload());}catch{/* invalid legacy form */}
 }
 
 function renderPrayerRules(rows) {
@@ -273,6 +286,8 @@ function renderPrayerRules(rows) {
 
     mount.appendChild(card);
   }
+  state.ruleBaseline=null;
+  try{state.ruleBaseline=ruleFormSnapshot(state.prayerRules.map(row=>({prayerCode:row.prayer_code,payload:buildPrayerPayload(row)})));}catch{/* invalid legacy form */}
 }
 
 async function loadSources() {
@@ -425,17 +440,18 @@ async function saveGlobalSettings() {
   try {
     const payload = buildGlobalPayload();
     await validateDraft(payload,state.prayerRules);
+    if(state.globalBaseline!==null&&canonicalForm(payload)===state.globalBaseline){showStatus("Tidak ada perubahan. Tidak ada antrean baru.");return;}
 
     const result=await db.rpc("tv_admin_m2b33b2_prayer_global",{
       p_expected_updated_at:state.systemSettings.updated_at,p_payload:payload
     });
     if(result.error)throw result.error;
-    if(result.data?.saved!==true||!result.data.queue)throw Error("Simpan belum terverifikasi. Refresh terlebih dahulu.");
+    if(result.data?.saved!==true||(result.data.changed===false?result.data.queue!==null:!result.data.queue))throw Error("Simpan belum terverifikasi. Refresh terlebih dahulu.");
     const data=result.data.settings;
 
     fillSystemSettings(data);
     showStatus(
-      "Global Prayer Settings tersimpan. Pembaruan TV Pilot masuk antrean otomatis."
+      result.data.changed===false?"Tidak ada perubahan. Tidak ada antrean baru.":"Global Prayer Settings tersimpan. Pembaruan TV Pilot masuk antrean otomatis."
     );
   } catch (error) {
     console.error(error);
@@ -459,10 +475,11 @@ async function savePrayerRules() {
 
     await validateDraft(state.systemSettings,updates.map(item=>({prayer_code:item.prayerCode,...item.payload})));
 
+    if(state.ruleBaseline!==null&&ruleFormSnapshot(updates)===state.ruleBaseline){showStatus("Tidak ada perubahan. Tidak ada antrean baru.");return;}
     writing = true;
     const result=await db.rpc("tv_admin_m2b33b2_prayer_rules",{p_updates:updates});
     if(result.error)throw result.error;
-    if(result.data?.saved!==true||!result.data.queue)throw Error("Simpan belum terverifikasi. Refresh terlebih dahulu.");
+    if(result.data?.saved!==true||(result.data.changed===false?result.data.queue!==null:!result.data.queue))throw Error("Simpan belum terverifikasi. Refresh terlebih dahulu.");
 
     const { data, error } = await db
       .from("tv_prayer_rules")
@@ -473,7 +490,7 @@ async function savePrayerRules() {
     renderPrayerRules(data || []);
 
     showStatus(
-      "Per-Prayer Rules tersimpan. Pembaruan TV Pilot masuk antrean otomatis."
+      result.data.changed===false?"Tidak ada perubahan. Tidak ada antrean baru.":"Per-Prayer Rules tersimpan. Pembaruan TV Pilot masuk antrean otomatis."
     );
   } catch (error) {
     console.error(error);

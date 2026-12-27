@@ -69,6 +69,7 @@ async function save(remove=false){
   if(busy||!selectedDefault()||!session)return;
   const duration=Number($("homeDuration").value);
   if(!Number.isInteger(duration)||duration<3||duration>120){status("Durasi Home harus 3–120 detik.");return;}
+  if(!remove&&!pending&&duration===Number(profile.home_duration_seconds??10)){status("Tidak ada perubahan. Tidak ada antrean baru.");return;}
   if(remove&&!confirm("Hapus konfigurasi gambar Home khusus pilot?"))return;
   busy=true;update();
   try{
@@ -84,9 +85,9 @@ async function save(remove=false){
       p_storage_path:storagePath,p_duration:duration,p_confirmation:"HOME PILOT MJHK E2E TV A"
     });
     if(error)throw error;
-    if(data?.saved!==true||!data.queue)throw new Error("Konfirmasi RPC tidak sesuai.");
+    if(data?.saved!==true||(data.changed===false?data.queue!==null:!data.queue))throw new Error("Konfirmasi RPC tidak sesuai.");
     clearPending();busy=false;await load();
-    status("Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.");
+    status(data.changed===false?"Tidak ada perubahan. Tidak ada antrean baru.":"Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.");
   }catch(error){
     // Do not delete possibly committed or historical media if response is uncertain.
     status("Simpan gagal atau belum terverifikasi: "+String(error.message||error)+". Muat ulang sebelum mencoba lagi.");

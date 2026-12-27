@@ -201,10 +201,12 @@ async function hydrateDedicatedMedia(contentId) {
   state.pendingDedicatedFile = null;
   state.removeDedicatedMedia = false;
   state.dedicatedSignedUrl = null;
+  state.readyDedicatedContentId = undefined;
 
   $("editContentId").value = contentId || "";
 
   if (!contentId) {
+    state.readyDedicatedContentId=null;
     setDedicatedPreview(null);
     return;
   }
@@ -228,6 +230,7 @@ async function hydrateDedicatedMedia(contentId) {
     if (!current())return;
 
     state.dedicatedSignedUrl = data?.signedUrl || null;
+    if(content.status==="published"&&state.dedicatedSignedUrl)state.readyDedicatedContentId=content.id;
     setDedicatedPreview(state.dedicatedSignedUrl);
   } else {
     setDedicatedPreview(null);
@@ -355,6 +358,11 @@ async function saveEditor(event) {
     const previous=state.assets.get(payload.state_code);
     if(!previous)throw Error("Mapping belum tersedia. Refresh source.");
     const action=state.removeDedicatedMedia?"remove":state.pendingDedicatedFile?"replace":"keep";
+    if(action==="keep"&&state.readyDedicatedContentId===previous.content_id
+      &&payload.content_id===previous.content_id&&(!payload.enabled||previous.content_id)
+      &&payload.enabled===previous.enabled&&payload.notes===(String(previous.notes??"").trim()||null)){
+      $("editorDialog").close();$("loadState").textContent="Tidak ada perubahan. Tidak ada antrean baru.";return;
+    }
     const path=action==="replace"?await uploadDedicatedMedia(payload.state_code):null;
     const {data,error}=await db.rpc("tv_admin_m2b33b2_dedicated",{
       p_state_code:payload.state_code,p_expected_updated_at:previous.updated_at,
@@ -362,7 +370,7 @@ async function saveEditor(event) {
       p_enabled:payload.enabled,p_notes:payload.notes
     });
     if(error)throw error;
-    if(data?.saved!==true||!data.queue)throw Error("Simpan belum terverifikasi. Refresh source terlebih dahulu.");
+    if(data?.saved!==true||(data.changed===false?data.queue!==null:!data.queue))throw Error("Simpan belum terverifikasi. Refresh source terlebih dahulu.");
 
     state.pendingDedicatedFile = null;
     state.removeDedicatedMedia = false;
@@ -370,7 +378,7 @@ async function saveEditor(event) {
 
     $("editorDialog").close();
     await loadSources();
-    $("loadState").textContent="Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.";
+    $("loadState").textContent=data.changed===false?"Tidak ada perubahan. Tidak ada antrean baru.":"Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.";
   } catch (error) {
     alert(`Gagal menyimpan Dedicated Screen: ${safeText(error?.message, "unknown_error")}`);
   } finally {

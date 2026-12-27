@@ -23,6 +23,7 @@ const state = {
   session: null,
   items: [],
   editing: null,
+  editorBaseline: null,
   deleting: null
 };
 
@@ -250,6 +251,8 @@ function openEditor(item = null) {
   $("#charCount").textContent = String($("#textInput").value.length);
   $("#deleteBtn").classList.toggle("hidden", !item);
 
+  state.editorBaseline=null;
+  if(item)try{state.editorBaseline=JSON.stringify(buildPayload());}catch{/* invalid legacy form must be corrected */}
   hide("#formError");
   $("#editorDialog").showModal();
 }
@@ -275,6 +278,11 @@ async function saveEditor(event) {
     return;
   }
 
+  if(state.editing&&state.editorBaseline!==null&&JSON.stringify(payload)===state.editorBaseline){
+    $("#editorDialog").close();state.editing=null;state.editorBaseline=null;
+    showStatus("Tidak ada perubahan. Tidak ada antrean baru.","success",5000);return;
+  }
+
   const button = $("#saveBtn");
   button.disabled = true;
   button.textContent = "Menyimpan...";
@@ -285,11 +293,11 @@ async function saveEditor(event) {
       p_action:"save",p_payload:payload
     });
     if(error)throw error;
-    if(data?.saved!==true||!data.queue)throw Error("Simpan belum terverifikasi. Refresh sebelum mencoba kembali.");
+    if(data?.saved!==true||(data.changed===false?data.queue!==null:!data.queue))throw Error("Simpan belum terverifikasi. Refresh sebelum mencoba kembali.");
     $("#editorDialog").close();
-    state.editing = null;
+    state.editing = null;state.editorBaseline=null;
     await loadItems();
-    showStatus("Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.", "success", 5000);
+    showStatus(data.changed===false?"Tidak ada perubahan. Tidak ada antrean baru.":"Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.", "success", 5000);
   } catch (error) {
     console.error("MJHK TV running text save failed", safeErrorCode(error));
     showFormError(safeMessage(error));
