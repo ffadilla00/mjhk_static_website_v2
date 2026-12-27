@@ -28,6 +28,7 @@ const state = {
   session: null,
   contents: [],
   editing: null,
+  draftBaseline: null,
   deleting: null,
   manualPlaylist: new Map(),
   playlistReady: false,
@@ -283,25 +284,51 @@ function renderCard(item) {
     const button=document.createElement("button");
     button.type="button";button.className="btn "+(playlist?.active ? "light" : "primary");
     button.textContent=playlist?.active ? "Nonaktifkan Pilot" : "Aktifkan Pilot";
-    const publishedOwned=item.status==="published" && item.metadata?.pilot_library?.decision==="approved";
+    const publishedOwned=item.status==="published" && item.metadata?.pilot_library?.decision==="approved" && item.metadata?.pilot_library?.pilot_code==="MJHK-6A1CCCFD7F842D6F";
     button.disabled= item.status!=="draft" && !publishedOwned;
-    button.addEventListener("click",async()=>{
+    const orderButton=document.createElement("button");
+    orderButton.type="button";orderButton.className="btn primary";
+    orderButton.textContent="Simpan Urutan";
+    // A distinct intent: saving order must never toggle playlist activation.
+    const canSaveOrder=publishedOwned && playlist?.active===true && playlist.device_scope==="selected";
+    orderButton.disabled=!canSaveOrder;
+    let busy=false;
+    const act=async(enabled,orderOnly=false)=>{
+      if(busy)return;
       if (!order.checkValidity()) { order.reportValidity(); return; }
-      const enabled=!playlist?.active;
-      if (!confirm(`${enabled?"Aktifkan":"Nonaktifkan"} "${item.title}" khusus MJHK E2E TV A? Perubahan TV masuk antrean otomatis.`)) return;
-      button.disabled=true;
+      const sortOrder=Number(order.value);
+      if(!Number.isInteger(sortOrder)||sortOrder<1||sortOrder>9999){showStatus("Urutan harus 1–9999.","error");return;}
+      if(orderOnly && !canSaveOrder)return;
+      if(orderOnly && sortOrder===Number(playlist.sort_order)){
+        showStatus("Tidak ada perubahan. Tidak ada antrean baru.","success");
+        return;
+      }
+      const action=orderOnly?"Simpan urutan":enabled?"Aktifkan":"Nonaktifkan";
+      if (!confirm(`${action} "${item.title}" khusus MJHK E2E TV A? Perubahan TV masuk antrean otomatis.`)) return;
+      busy=true;button.disabled=orderButton.disabled=order.disabled=true;
       try {
-        const {data,error}=await db.rpc("tv_admin_m2b33b2_manual_playlist",{
-          p_content_id:item.id,p_expected_updated_at:item.updated_at,p_enabled:enabled,
-          p_sort_order:Number(order.value),p_confirmation:"MANUAL PILOT MJHK E2E TV A"
-        });
+        const args={p_content_id:item.id,p_expected_updated_at:item.updated_at,
+          p_sort_order:sortOrder,p_confirmation:"MANUAL PILOT MJHK E2E TV A"};
+        const {data,error}=orderOnly
+          ?await db.rpc("tv_admin_m2b33b2_manual_order",{...args,p_playlist_id:playlist.id,p_expected_sort_order:playlist.sort_order})
+          :await db.rpc("tv_admin_m2b33b2_manual_playlist",{...args,p_enabled:enabled});
         if (error) throw error;
-        if (data?.enabled!==enabled||!data.queue) throw new Error("Konfirmasi RPC tidak sesuai");
+        const noChange=data?.changed===false && data.queue===null;
+        const changed=data?.changed===true && Boolean(data.queue);
+        if(data?.enabled!==enabled||data.content_id!==item.id||(!noChange&&!changed))throw new Error("Konfirmasi RPC tidak sesuai");
         await loadContents();
-        showStatus("Playlist tersimpan. Pembaruan TV Pilot masuk antrean otomatis.", "success",5000);
-      } catch(error) { showStatus("Aksi pilot gagal atau belum terverifikasi: "+safeMessage(error),"error",7000); button.disabled=false; }
-    });
+        showStatus(noChange?"Tidak ada perubahan. Tidak ada antrean baru.":"Playlist tersimpan. Pembaruan TV Pilot masuk antrean otomatis.", "success",5000);
+      } catch(error) {
+        showStatus("Aksi pilot gagal atau belum terverifikasi: "+safeMessage(error),"error",7000);
+      } finally {
+        busy=false;button.disabled=item.status!=="draft"&&!publishedOwned;
+        orderButton.disabled=!canSaveOrder;order.disabled=false;
+      }
+    };
+    button.addEventListener("click",()=>act(!playlist?.active));
+    orderButton.addEventListener("click",()=>act(true,true));
     controls.append(label,button);
+    if(canSaveOrder)controls.append(orderButton);
     const info=document.createElement("small");
     info.textContent=playlist?.active?"AKTIF di CMS · cek status revision":item.status==="published"?"NONAKTIF · media revision dipertahankan":"Draft · belum tayang";
     controls.append(info);body.append(controls);
@@ -571,6 +598,7 @@ function openEditor(item = null) {
     return;
   }
   state.editing = item;
+  state.draftBaseline = null;
 
   $("#editorTitle").textContent =
     item ? "Edit Draft" : "Konten Baru";
@@ -608,6 +636,12 @@ function openEditor(item = null) {
     );
 
   hydrateUploadPreview(item);
+  // Compare normalized form values, not raw metadata (legacy defaults,
+  // minute-precision date inputs, and optional alt text can differ).
+  if(item){
+    try { state.draftBaseline=JSON.stringify(buildContentPayload()); }
+    catch { /* Invalid legacy drafts must still pass normal validation. */ }
+  }
 
   $("#deleteBtn").classList.toggle(
     "hidden",
@@ -674,6 +708,17 @@ async function saveEditor(event) {
   }
 
   const publish=event.submitter?.id==="saveAndActivateBtn";
+  if($("#saveBtn").disabled||$("#saveAndActivateBtn").disabled)return;
+  const imageNeeded=basePayload.content_type!=="text";
+  if(!publish && state.editing && state.draftBaseline!==null
+     && (!imageNeeded||!pendingImageFile) && JSON.stringify(basePayload)===state.draftBaseline){
+    $("#editorDialog").close();
+    state.editing=null;
+    state.draftBaseline=null;
+    resetPendingImage();
+    showStatus("Tidak ada perubahan. Tidak ada antrean baru.","success");
+    return;
+  }
   const saveButton = publish?$("#saveAndActivateBtn"):$("#saveBtn");
   $("#saveBtn").disabled=$("#saveAndActivateBtn").disabled=true;
   saveButton.disabled = true;
@@ -741,20 +786,12 @@ async function saveEditor(event) {
       });
       if(!result.error&&(result.data?.enabled!==true||!result.data.queue))throw Error("Simpan belum terverifikasi. Refresh terlebih dahulu.");
     } else if (state.editing) {
-      result =
-        await db
-          .from("tv_content")
-          .update(payload)
-          .eq(
-            "id",
-            state.editing.id
-          )
-          .or("source_type.is.null,source_type.eq.manual")
-          .eq("status","draft")
-          .select(
-            "id,title,content_type,status,storage_bucket,storage_path,updated_at"
-          )
-          .single();
+      result=await db.rpc("tv_admin_m2b33b2_manual_draft_edit",{
+        p_id:state.editing.id,p_expected_updated_at:state.editing.updated_at,p_payload:payload
+      });
+      if(!result.error&&(result.data?.saved!==true||result.data.content_id!==state.editing.id
+          ||typeof result.data.changed!=="boolean"||result.data.queue!==null))
+        throw Error("Simpan draft belum terverifikasi. Refresh terlebih dahulu.");
     } else {
       result =
         await db
@@ -769,22 +806,20 @@ async function saveEditor(event) {
     if (result.error) {
       throw result.error;
     }
+    const noChange=!publish && Boolean(state.editing) && result.data?.changed===false;
+    const edited=Boolean(state.editing);
 
     $("#editorDialog").close();
 
-    showStatus(
-      publish?"Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.":state.editing
-        ? "Draft berhasil diperbarui."
-        : "Draft berhasil dibuat.",
-      "success",
-      2600
-    );
-
     state.editing = null;
+    state.draftBaseline = null;
     resetPendingImage();
 
     await loadContents();
-    if(publish)showStatus("Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.","success",5000);
+    showStatus(publish?"Tersimpan. Pembaruan TV Pilot masuk antrean otomatis."
+      :noChange?"Tidak ada perubahan. Tidak ada antrean baru."
+      :edited?"Draft berhasil diperbarui. Tidak ada antrean baru.":"Draft berhasil dibuat. Tidak ada antrean baru.",
+      "success",5000);
   } catch (error) {
     // Do not delete a newly uploaded object after an uncertain RPC response.
 
