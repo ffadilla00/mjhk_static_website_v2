@@ -46,9 +46,20 @@ export function createBuiltInBeepSink({ createContext = () => {
     try { current.gain.disconnect(); } catch {}
   }
   return {
+    isReady() {
+      if (context?.state !== "running") { stop(); return false; }
+      return true;
+    },
     async unlock() {
-      if (!context || context.state === "closed") context = createContext();
-      if (context.state !== "running") await context.resume();
+      if (!context || context.state === "closed") {
+        stop();
+        const created = createContext();
+        context = created;
+        created.addEventListener?.("statechange", () => {
+          if (context === created && created.state !== "running") stop();
+        });
+      }
+      if (context.state !== "running") { stop(); await context.resume(); }
       return context.state === "running";
     },
     play(count) {
@@ -98,12 +109,20 @@ export function createBuiltInBeepSink({ createContext = () => {
   };
 }
 
-export function createRuntimeBeepController({ sink = createBuiltInBeepSink(), onStatus = () => {} } = {}) {
+export function createRuntimeBeepController({ sink = createBuiltInBeepSink(), onStatus = () => {}, onPlayback = () => {} } = {}) {
   let config = null;
   let state = null;
   let generation = 0;
   let unlockPending = null;
   let lastTransition = null;
+  let readyAfterUnlock = false;
+  function isReady() {
+    try { return typeof sink.isReady === "function" ? sink.isReady() : readyAfterUnlock; }
+    catch { return false; }
+  }
+  function report(cue, outcome, count) {
+    try { onPlayback({cue, outcome, count, observedAt:Date.now()}); } catch {}
+  }
   function status(message) { try { onStatus(message); } catch {} }
   function cancel() {
     generation++;
@@ -117,23 +136,38 @@ export function createRuntimeBeepController({ sink = createBuiltInBeepSink(), on
       const attempt = Promise.resolve(sink.unlock());
       const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), 2000); });
       unlockPending = Promise.race([attempt, timeout]).then(
-        ready => { status(ready ? "Audio siap" : "Audio belum aktif. Klik Uji Beep."); return ready; },
-        () => { status("Audio diblokir/tidak tersedia. Klik Uji Beep."); return false; }
+        ready => { readyAfterUnlock = ready === true; status(ready ? "Audio siap" : "Audio belum aktif. Klik Uji Beep."); return ready; },
+        () => { readyAfterUnlock = false; status("Audio diblokir/tidak tersedia. Klik Uji Beep."); return false; }
       ).finally(() => { clearTimeout(timer); unlockPending = null; });
       return unlockPending;
     } catch {
+      readyAfterUnlock = false;
       status("Audio tidak tersedia");
       return Promise.resolve(false);
     }
   }
-  function schedule(count, label, customFallback = false) {
+  function schedule(count, label, customFallback = false, scheduled = false) {
+    // An automatic cue must not wait for a future gesture and replay late.
+    if (scheduled && (unlockPending || !isReady())) {
+      status("Audio belum aktif. Klik Aktifkan audio TV (pilot).");
+      report(label, "blocked", count);
+      return;
+    }
     const token = generation;
     const play = () => {
       if (token !== generation) return;
       try {
-        if (!sink.play(count)) { status("Audio belum aktif. Klik Uji Beep."); return; }
+        if (!sink.play(count)) {
+          status(scheduled ? "Audio belum aktif. Klik Aktifkan audio TV (pilot)." : "Audio belum aktif. Klik Uji Beep.");
+          if (scheduled) report(label, "blocked", count);
+          return;
+        }
         status(`${label}: ${count} beep${customFallback ? " (fallback bawaan)" : ""}`);
-      } catch { status("Beep gagal diputar"); }
+        if (scheduled) report(label, "started", count);
+      } catch {
+        status("Beep gagal diputar");
+        if (scheduled) report(label, "failed", count);
+      }
     };
     if (unlockPending) void unlockPending.then(ready => { if (ready) play(); });
     else play();
@@ -141,6 +175,7 @@ export function createRuntimeBeepController({ sink = createBuiltInBeepSink(), on
   return {
     setConfig(next) { config = next; },
     unlock,
+    isReady,
     cancel,
     observe(snapshot) {
       if (state !== snapshot.state) { cancel(); state = snapshot.state; }
@@ -157,9 +192,9 @@ export function createRuntimeBeepController({ sink = createBuiltInBeepSink(), on
     },
     playScheduledCue(cue, scheduledConfig) {
       const count = configuredBeepCount(scheduledConfig, cue);
-      if (count === null) { status(cue + ": jumlah beep CMS belum valid"); return; }
-      if (count === 0) { status(cue + ": audio nonaktif (0 beep)"); return; }
-      schedule(count, cue, scheduledConfig?.system_settings?.beep_audio_config?.[cue]?.enabled === true);
+      if (count === null) { status(cue + ": jumlah beep CMS belum valid"); report(cue,"invalid_count",count); return; }
+      if (count === 0) { status(cue + ": audio nonaktif (0 beep)"); report(cue,"disabled",count); return; }
+      schedule(count, cue, scheduledConfig?.system_settings?.beep_audio_config?.[cue]?.enabled === true, true);
     },
     test() {
       if (state !== null && state !== S.NORMAL) { status("Uji beep hanya pada NORMAL. Klik Reset."); return; }
@@ -167,6 +202,6 @@ export function createRuntimeBeepController({ sink = createBuiltInBeepSink(), on
       void unlock();
       schedule(1, "Uji");
     },
-    close() { cancel(); try { void Promise.resolve(sink.close?.()).catch(() => {}); } catch {} },
+    close() { readyAfterUnlock = false; cancel(); try { void Promise.resolve(sink.close?.()).catch(() => {}); } catch {} },
   };
 }

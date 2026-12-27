@@ -88,17 +88,37 @@ function syncRamadan() {
   catch { /* Invalid calendar configuration never enables Ramadan. */ }
   if (engine.ramadanMode !== effective) engine.setRamadanMode(effective);
 }
+// Local, bounded, read-only alarm diagnostics. No device or database writes.
+const alarmEvents = [];
+function recordAlarmEvent(source, entry) {
+  if (!scheduleActive) return;
+  alarmEvents.push({source, ...entry});
+  if (alarmEvents.length > 32) alarmEvents.shift();
+}
 const runtimeBeep = createRuntimeBeepController({
+  onPlayback: entry => recordAlarmEvent("audio", entry),
   onStatus: message => {
     if (refs.beepStatus) refs.beepStatus.textContent = message;
   },
 });
 
 let audioReady = false;
+if (scheduleRequested) window.mjhkTvAlarmDiagnostics = () => ({
+  audioReady: runtimeBeep.isReady(),
+  schedulerActive: scheduleActive,
+  events: alarmEvents.map(entry => ({...entry})),
+});
+function syncScheduleAudioReady() {
+  const ready = runtimeBeep.isReady();
+  if (audioReady !== ready && refs.beepStatus)
+    refs.beepStatus.textContent = ready ? "Audio siap" : "Audio belum aktif. Klik Aktifkan audio TV (pilot).";
+  audioReady = ready;
+  if (unlockAudioButton) unlockAudioButton.hidden = !scheduleActive || audioReady;
+}
 unlockAudioButton?.addEventListener("click", async () => {
   if (!scheduleActive) return;
-  audioReady = await runtimeBeep.unlock();
-  unlockAudioButton.hidden = !scheduleActive || audioReady;
+  await runtimeBeep.unlock();
+  syncScheduleAudioReady();
 });
 const presentationBridge = createPresentationPlayerBridge({ validateCandidate: config => {
   if (canSchedule(config)) validatePilotPrayerConfig(config);
@@ -286,7 +306,9 @@ function renderCurrentState(snapshot) {
 
 function refreshSchedule() {
   if (!scheduleActive) return;
-  const frame = schedulePilot.tick(Date.now());
+  syncScheduleAudioReady();
+  const frame = schedulePilot.tick(Date.now(), performance.now());
+  if (frame.cueDiagnostic) recordAlarmEvent("scheduler", frame.cueDiagnostic);
   scheduleRuntimeConfig = frame.config || committedScheduleConfig;
   const previousFrame = scheduleFrame;
   scheduleFrame = frame;

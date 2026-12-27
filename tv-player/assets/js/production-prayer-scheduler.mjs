@@ -6,7 +6,10 @@ const MIN = 60000;
 const SEC = 1000;
 const DAILY = ["subuh", "dzuhur", "ashar", "maghrib", "isya"];
 const NORMAL = Object.freeze({ state: S.NORMAL, remainingSeconds: 0, cue: null, prayer: null });
-const MAX_TICK_GAP = 2500;
+// Allow brief event-loop stalls, but never replay a stale alarm after sleep.
+const MAX_TICK_GAP = 10000;
+const MAX_CUE_LATENESS = 5000;
+const MAX_CLOCK_DRIFT = 1500;
 
 // Pilot-only automatic operation. The normal simulator remains independent.
 export function isPilotScheduleEnabled({ production, optIn, deviceCode, config }) {
@@ -131,12 +134,12 @@ function winner(windows, now) {
 // window without replaying missed alarms. Keep an active prayer group on its old
 // timing through a CMS revision change, then adopt the new config when idle.
 export function createProductionPrayerScheduler() {
-  let current = null, pending = null, windows = [], boundaryCues = [], fridayWarnings = new Map(), cachedKey = "", lastTick = null, highWater = -Infinity;
+  let current = null, pending = null, windows = [], boundaryCues = [], fridayWarnings = new Map(), cachedKey = "", lastTick = null, lastMonotonic = null, highWater = -Infinity;
   const played = new Map();
   function setConfig(config) { if (!pending || !config || pending.revision_id !== config.revision_id) pending = config; }
   function reset() {
     current = pending = null; windows = []; boundaryCues = []; fridayWarnings.clear(); cachedKey = "";
-    lastTick = null; highWater = -Infinity; played.clear();
+    lastTick = null; lastMonotonic = null; highWater = -Infinity; played.clear();
   }
   function load(config, now) {
     const parts = prayerDateParts(new Date(now), config.system_settings.timezone);
@@ -149,11 +152,17 @@ export function createProductionPrayerScheduler() {
       cachedKey = key;
     }
   }
-  function tick(now) {
+  function tick(now, monotonicNow) {
     if (!Number.isFinite(now)) return {...NORMAL, status:"invalid_clock"};
     const previous = lastTick;
+    const previousMonotonic = lastMonotonic;
     lastTick = now;
-    const continuous = previous !== null && now > previous && now-previous <= MAX_TICK_GAP && now > highWater;
+    lastMonotonic = Number.isFinite(monotonicNow) ? monotonicNow : null;
+    const gap = previous === null ? null : now-previous;
+    const monotonicGap = previousMonotonic === null || lastMonotonic === null
+      ? null : lastMonotonic-previousMonotonic;
+    const clockDiscontinuity = previous !== null && (gap <= 0 || now <= highWater ||
+      (monotonicGap !== null && (monotonicGap < 0 || Math.abs(gap-monotonicGap) > MAX_CLOCK_DRIFT)));
     highWater = Math.max(highWater, now);
     // Bound the idempotency ledger. A backward clock jump is silent until high-water is passed.
     for (const [id, at] of played) if (at < highWater - 3*86400000) played.delete(id);
@@ -169,21 +178,35 @@ export function createProductionPrayerScheduler() {
         ? windows.find(w => w.state === S.PRAYER_PROHIBITION && w.start <= now && now < w.end) : null;
       const localKey = prayerDateKey(prayerDateParts(new Date(now), current.system_settings.timezone));
       const fridayWarning = fridayWarnings.get(localKey);
-      let cue = null;
-      if (continuous && !switched && selected) {
+      let cue = null, cueDiagnostic = null;
+      if (selected) {
         const candidates = [
           ...(selected.cue ? [selected] : []),
           ...(forbiddenWindow ? [forbiddenWindow] : []),
           ...boundaryCues.filter(c => c.group.id === selected.group.id),
-        ].filter(c => previous < c.start && now >= c.start && !played.has(c.id));
-        // If both stages are configured as zero at one instant, play Adhan only.
+        ].filter(c => now >= c.start &&
+          (previous === null ? now-c.start <= MAX_CUE_LATENESS : previous < c.start));
+        // If several boundaries are crossed, never replay a queue of alarms.
         candidates.sort((a,b) => a.start - b.start || Number(b.cue === "adhan") - Number(a.cue === "adhan"));
-        for (const c of candidates) played.set(c.id, now);
-        cue = candidates[0]?.cue ?? null;
+        const candidate = candidates[0];
+        if (candidate) {
+          const late = now-candidate.start;
+          const outcome = played.has(candidate.id) ? "skipped_duplicate" :
+            previous === null ? "skipped_startup" :
+            switched ? "skipped_revision_switch" :
+            clockDiscontinuity ? "skipped_clock_discontinuity" :
+            gap > MAX_TICK_GAP ? "skipped_tick_gap" :
+            late > MAX_CUE_LATENESS ? "skipped_late" : "triggered";
+          for (const c of candidates) played.set(c.id, now);
+          if (outcome === "triggered") cue = candidate.cue;
+          cueDiagnostic = { cue:candidate.cue, eventId:candidate.id,
+            intendedAt:candidate.start, observedAt:now, delayMs:late, tickGapMs:gap,
+            outcome, revisionId:current.revision_id };
+        }
       }
       return selected ? { state:selected.state, remainingSeconds:Math.ceil((selected.end-now)/SEC), prayer:selected.prayer,
         presentation:countdownPresentation(selected.state,Math.ceil((selected.end-now)/SEC),current.system_settings),
-        cue, forbiddenWarning:!!forbiddenWindow, cueConfig:cue ? current : null, config:current, eventId:selected.id, status:"scheduled", revisionId:current.revision_id } :
+        cue, cueDiagnostic, forbiddenWarning:!!forbiddenWindow, cueConfig:cue ? current : null, config:current, eventId:selected.id, status:"scheduled", revisionId:current.revision_id } :
         {...NORMAL, config:current, status:fridayWarning ? "friday_config_required" : "scheduled", error:fridayWarning, revisionId:current.revision_id};
     } catch (error) {
       return {...NORMAL, status:"invalid_config", error:error.message};
