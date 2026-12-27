@@ -367,3 +367,6 @@
     flex-direction:column;
   }
 }
+
+.prayer-draft-time {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:#eef6f1;margin-bottom:8px;}
+.prayer-draft-time strong {font-size:22px;font-variant-numeric:tabular-nums;color:#14513f;}

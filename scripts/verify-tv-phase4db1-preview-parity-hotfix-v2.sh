@@ -23,27 +23,27 @@ else
   pass "legacy #tvPreview DOM dependency removed"
 fi
 
-grep -Fq 'window.mjhkThemePreviewRefresh = sendPreview' "$PARITY_JS" \
+grep -Fq 'window.mjhkThemePreviewRefresh=sendPreview' "$PARITY_JS" \
   && pass "preview refresh bridge exported" \
   || fail "preview refresh bridge missing"
 
-grep -Fq 'const LOGICAL_WIDTH = 1920' "$PARITY_JS" \
+grep -Fq 'width:1920px' "$CSS" \
   && pass "logical preview width 1920" \
   || fail "logical preview width missing"
 
-grep -Fq 'const LOGICAL_HEIGHT = 1080' "$PARITY_JS" \
+grep -Fq 'height:1080px' "$CSS" \
   && pass "logical preview height 1080" \
   || fail "logical preview height missing"
 
-grep -Fq 'ResizeObserver' "$PARITY_JS" \
+grep -Fq 'ResizeObserver' admin/tv-preview-source.mjs \
   && pass "responsive iframe scaler present" \
   || fail "responsive iframe scaler missing"
 
-grep -Fq 'prayerPositionSelect: $("#prayerPositionSelect")' "$RENDERER" \
+grep -Fq '"prayerPositionSelect"' "$RENDERER" \
   && pass "prayerPositionSelect ref present" \
   || fail "prayerPositionSelect ref missing"
 
-grep -Fq 'applyVisualConfig(refs, visualConfig)' "$RENDERER" \
+grep -Fq 'applyRuntimePresentationConfig(refs,config)' "$RENDERER" \
   && pass "real visual config application retained" \
   || fail "real visual config application missing"
 

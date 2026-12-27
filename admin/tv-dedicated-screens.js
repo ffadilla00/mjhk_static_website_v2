@@ -1,3 +1,4 @@
+import {createPreviewFrame,readPreviewSources,projectPreviewProfile,previewSeconds,findDedicatedDraftMedia} from "./tv-preview-source.mjs";
 const db = window.mjhkSupabase;
 
 if (!db) {
@@ -24,6 +25,32 @@ const EDITABLE = Object.freeze([
 
 const $ = (id) => document.getElementById(id);
 const state = { session: null, assets: new Map(), contents: [], editing: null };
+let liveFrame=null,liveSources=null,liveProfile=null,liveUrl=null,liveGeneration=0,liveObjectUrl=null;
+function sendLivePreview() {
+  if(!liveFrame||!liveSources||!liveProfile||!state.editing)return;
+  const code=state.editing.runtime;
+  liveFrame.set({config:{...liveSources,display_profile:liveProfile},state:code,
+    prayer:"dzuhur",remaining:previewSeconds(code,"dzuhur",liveSources),ramadan:code==="IMSAK"?"on":"auto",
+    homeUrl:null,stateAssetUrl:$("editEnabled").checked?liveUrl:null});
+}
+async function openLivePreview() {
+  const token=++liveGeneration;
+  liveFrame?.destroy();liveSources=null;liveProfile=null;liveUrl=null;
+  liveFrame=createPreviewFrame($("dedicatedLiveMount"));
+  $("dedicatedLiveStatus").textContent="Memuat sumber CMS...";
+  try {
+    const [sources,profile]=await Promise.all([readPreviewSources(db),db.from("tv_display_profiles").select("*").eq("is_default",true).single()]);
+    if(token!==liveGeneration)return;
+    if(profile.error)throw profile.error;
+    liveSources=sources;liveProfile=projectPreviewProfile(profile.data);
+    $("dedicatedLiveStatus").textContent="Preview lokal • profil default";
+    sendLivePreview();
+  }catch {if(token===liveGeneration)$("dedicatedLiveStatus").textContent="Sumber preview tidak dapat dimuat.";}
+}
+function newDedicatedObjectUrl(file) {
+  if(liveObjectUrl)URL.revokeObjectURL(liveObjectUrl);
+  liveObjectUrl=URL.createObjectURL(file);return liveObjectUrl;
+}
 
 function safeText(value, fallback = "—") {
   return value === null || value === undefined || value === "" ? fallback : String(value);
@@ -129,21 +156,13 @@ function validateDedicatedFile(file) {
   }
 }
 
-function safeDedicatedName(name) {
-  return String(name || "screen")
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-function dedicatedStoragePath(stateCode, file) {
-  const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-  const raw = safeDedicatedName(file.name || "screen");
-  return `cms-dedicated-screen/${stateCode.toLowerCase()}/${Date.now()}-${raw}.${ext}`;
+function dedicatedStoragePath(stateCode,file) {
+  const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";
+  return `cms-dedicated-screen/${stateCode.toLowerCase()}/${crypto.randomUUID()}.${ext}`;
 }
 
 function setDedicatedPreview(url) {
+  liveUrl=url;sendLivePreview();
   const img = $("dedicatedPreviewImage");
   const empty = $("dedicatedPreviewEmpty");
   const replaceBtn = $("replaceDedicatedImageBtn");
@@ -168,7 +187,7 @@ async function getDedicatedContent(contentId) {
   if (!contentId) return null;
 
   const { data, error } = await db.from("tv_content")
-    .select("id,title,content_type,source_type,source_id,storage_bucket,storage_path,status")
+    .select("id,title,content_type,source_type,source_id,storage_bucket,storage_path,storage_url,metadata,status")
     .eq("id", contentId)
     .maybeSingle();
 
@@ -177,6 +196,8 @@ async function getDedicatedContent(contentId) {
 }
 
 async function hydrateDedicatedMedia(contentId) {
+  const token=liveGeneration;
+  const current=()=>token===liveGeneration && !state.pendingDedicatedFile && !state.removeDedicatedMedia;
   state.pendingDedicatedFile = null;
   state.removeDedicatedMedia = false;
   state.dedicatedSignedUrl = null;
@@ -189,18 +210,22 @@ async function hydrateDedicatedMedia(contentId) {
   }
 
   const content = await getDedicatedContent(contentId);
+  if (!current())return;
   if (!content || content.source_type !== DEDICATED_SOURCE_TYPE) {
     $("editContentId").value = "";
     setDedicatedPreview(null);
     return;
   }
 
-  if (content.storage_bucket && content.storage_path) {
+  // Drafts may be previewed; actual runtime still requires published media.
+  const previewMapping={state_code:state.editing?.source,content_id:content.id,enabled:true};
+  if (findDedicatedDraftMedia(previewMapping,content,state.editing?.runtime)) {
     const { data, error } = await db.storage
       .from(content.storage_bucket)
       .createSignedUrl(content.storage_path, 60 * 60);
 
     if (error) throw error;
+    if (!current())return;
 
     state.dedicatedSignedUrl = data?.signedUrl || null;
     setDedicatedPreview(state.dedicatedSignedUrl);
@@ -209,114 +234,15 @@ async function hydrateDedicatedMedia(contentId) {
   }
 }
 
-async function removeStorageObject(bucket, path) {
-  if (!bucket || !path) return;
-  const { error } = await db.storage.from(bucket).remove([path]);
-  if (error) throw error;
-}
-
-async function persistDedicatedMedia(stateCode, existingContentId) {
-  const oldContent = existingContentId
-    ? await getDedicatedContent(existingContentId)
-    : null;
-
-  if (state.removeDedicatedMedia) {
-    const { error: mappingError } = await db.from("tv_state_assets")
-      .update({
-        content_id: null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("state_code", stateCode);
-
-    if (mappingError) throw mappingError;
-
-    if (oldContent?.source_type === DEDICATED_SOURCE_TYPE) {
-      const { error: deleteError } = await db.from("tv_content")
-        .delete()
-        .eq("id", oldContent.id)
-        .eq("source_type", DEDICATED_SOURCE_TYPE)
-        .eq("source_id", stateCode);
-
-      if (deleteError) throw deleteError;
-
-      await removeStorageObject(oldContent.storage_bucket, oldContent.storage_path);
-    }
-
-    return null;
-  }
-
-  if (!state.pendingDedicatedFile) {
-    return existingContentId || null;
-  }
-
+async function uploadDedicatedMedia(stateCode) {
+  if(!state.pendingDedicatedFile)return null;
   validateDedicatedFile(state.pendingDedicatedFile);
-
-  const newPath = dedicatedStoragePath(stateCode, state.pendingDedicatedFile);
-
-  const { error: uploadError } = await db.storage
-    .from(DEDICATED_BUCKET)
-    .upload(newPath, state.pendingDedicatedFile, {
-      cacheControl: "3600",
-      upsert: false,
-      contentType: state.pendingDedicatedFile.type,
-    });
-
-  if (uploadError) throw uploadError;
-
-  try {
-    const payload = {
-      title: `Dedicated Screen · ${stateCode}`,
-      content_type: "image",
-      source_type: DEDICATED_SOURCE_TYPE,
-      source_id: stateCode,
-      storage_url: null,
-      body_text: null,
-      metadata: {
-        role: "dedicated_screen",
-        state_code: stateCode,
-        aspect_ratio: "16:9",
-      },
-      status: "draft",
-      storage_bucket: DEDICATED_BUCKET,
-      storage_path: newPath,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data: saved, error: contentError } = await db.from("tv_content")
-      .upsert(payload, { onConflict: "source_type,source_id" })
-      .select("id")
-      .single();
-
-    if (contentError) throw contentError;
-
-    const { error: mappingError } = await db.from("tv_state_assets")
-      .update({
-        content_id: saved.id,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("state_code", stateCode);
-
-    if (mappingError) throw mappingError;
-
-    if (
-      oldContent?.source_type === DEDICATED_SOURCE_TYPE &&
-      oldContent.storage_bucket &&
-      oldContent.storage_path &&
-      (
-        oldContent.storage_bucket !== DEDICATED_BUCKET ||
-        oldContent.storage_path !== newPath
-      )
-    ) {
-      await removeStorageObject(oldContent.storage_bucket, oldContent.storage_path);
-    }
-
-    return saved.id;
-  } catch (error) {
-    try {
-      await removeStorageObject(DEDICATED_BUCKET, newPath);
-    } catch (_) {}
-    throw error;
-  }
+  const path=dedicatedStoragePath(stateCode,state.pendingDedicatedFile);
+  const {error}=await db.storage.from(DEDICATED_BUCKET).upload(path,state.pendingDedicatedFile,{
+    cacheControl:"31536000",upsert:false,contentType:state.pendingDedicatedFile.type
+  });
+  if(error)throw error;
+  return path;
 }
 
 function bindDedicatedUploadUi() {
@@ -353,7 +279,7 @@ function bindDedicatedUploadUi() {
       validateDedicatedFile(file);
       state.pendingDedicatedFile = file;
       state.removeDedicatedMedia = false;
-      setDedicatedPreview(URL.createObjectURL(file));
+      setDedicatedPreview(newDedicatedObjectUrl(file));
     } catch (error) {
       alert(error.message);
     }
@@ -367,7 +293,7 @@ function bindDedicatedUploadUi() {
       validateDedicatedFile(file);
       state.pendingDedicatedFile = file;
       state.removeDedicatedMedia = false;
-      setDedicatedPreview(URL.createObjectURL(file));
+      setDedicatedPreview(newDedicatedObjectUrl(file));
     } catch (error) {
       input.value = "";
       alert(error.message);
@@ -379,6 +305,7 @@ function bindDedicatedUploadUi() {
   removeBtn.addEventListener("click", () => {
     state.pendingDedicatedFile = null;
     state.removeDedicatedMedia = true;
+    $("editEnabled").checked=false;
     input.value = "";
     setDedicatedPreview(null);
   });
@@ -398,6 +325,8 @@ function openEditor(def) {
   $("editNotes").value = asset.notes || "";
   $("specialRule").textContent = def.rule;
   $("editorDialog").showModal();
+  void openLivePreview();
+  setDedicatedPreview(null);
   void hydrateDedicatedMedia(asset.content_id).catch((error) => {
     console.error("[MJHK TV 4D-A2 media hydrate]", error);
     alert(`Gagal memuat media Dedicated Screen: ${safeText(error?.message, "unknown_error")}`);
@@ -423,18 +352,17 @@ async function saveEditor(event) {
   $("saveBtn").textContent = "Menyimpan…";
 
   try {
-    payload.content_id = await persistDedicatedMedia(payload.state_code, payload.content_id);
-
-    const { error } = await db.from("tv_state_assets")
-      .update({
-        content_id: payload.content_id,
-        enabled: payload.enabled,
-        notes: payload.notes,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("state_code", payload.state_code);
-
-    if (error) throw error;
+    const previous=state.assets.get(payload.state_code);
+    if(!previous)throw Error("Mapping belum tersedia. Refresh source.");
+    const action=state.removeDedicatedMedia?"remove":state.pendingDedicatedFile?"replace":"keep";
+    const path=action==="replace"?await uploadDedicatedMedia(payload.state_code):null;
+    const {data,error}=await db.rpc("tv_admin_m2b33b2_dedicated",{
+      p_state_code:payload.state_code,p_expected_updated_at:previous.updated_at,
+      p_expected_content_id:previous.content_id,p_action:action,p_storage_path:path,
+      p_enabled:payload.enabled,p_notes:payload.notes
+    });
+    if(error)throw error;
+    if(data?.saved!==true||!data.queue)throw Error("Simpan belum terverifikasi. Refresh source terlebih dahulu.");
 
     state.pendingDedicatedFile = null;
     state.removeDedicatedMedia = false;
@@ -442,6 +370,7 @@ async function saveEditor(event) {
 
     $("editorDialog").close();
     await loadSources();
+    $("loadState").textContent="Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.";
   } catch (error) {
     alert(`Gagal menyimpan Dedicated Screen: ${safeText(error?.message, "unknown_error")}`);
   } finally {
@@ -462,6 +391,14 @@ async function boot() {
 }
 
 bindDedicatedUploadUi();
+$("editEnabled").addEventListener("change",sendLivePreview);
+document.querySelectorAll("[data-close-editor]").forEach(button=>button.addEventListener("click",()=>$("editorDialog").close()));
+$("editorDialog").addEventListener("close",()=>{
+  ++liveGeneration;liveFrame?.destroy();liveFrame=null;liveSources=null;liveProfile=null;liveUrl=null;
+  if(liveObjectUrl)URL.revokeObjectURL(liveObjectUrl);
+  liveObjectUrl=null;state.editing=null;state.pendingDedicatedFile=null;state.removeDedicatedMedia=false;
+  $("dedicatedImageInput").value="";
+});
 
 $("refreshBtn").addEventListener("click", loadSources);
 $("editorForm").addEventListener("submit", saveEditor);

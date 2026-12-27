@@ -1,3 +1,5 @@
+import { toDatabaseStateCode } from "./runtime-state-codes.mjs";
+
 const DEFAULT_INTERVAL_MS = 30_000;
 const MAX_BACKOFF_MS = 120_000;
 const MIN_INTERVAL_MS = 15_000;
@@ -171,6 +173,9 @@ export class RuntimeHeartbeat {
       const result = freezeResult({
         status: "failed",
         reason: safeErrorCode(error),
+        http_status: Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599
+          ? error.status : null,
+        request_id: safeUuid(error?.payload?.request_id),
       });
 
       this.#lastResult = result;
@@ -333,7 +338,7 @@ export function sanitizeTelemetry(raw) {
   putString(telemetry, "app_version", raw.app_version, 80);
   putString(telemetry, "device_model", raw.device_model, 120);
   putString(telemetry, "android_version", raw.android_version, 40);
-  putString(telemetry, "current_state", raw.current_state, 80);
+  putString(telemetry, "current_state", toDatabaseStateCode(raw.current_state), 80);
   putString(telemetry, "last_error", raw.last_error, 240);
 
   putInteger(telemetry, "screen_width", raw.screen_width, 0, 16384);

@@ -117,6 +117,15 @@
         </div>
       </section>
 
+      <section class="pub-card" aria-labelledby="autoPublicationTitle">
+        <div class="pub-head"><div><h2 id="autoPublicationTitle">Antrean Pembaruan TV</h2></div><span class="pub-chip">PILOT ONLY</span></div>
+        <div class="pub-pad">
+          <p>Simpan dan Setujui &amp; Simpan di menu CMS mengantrekan pembaruan MJHK E2E TV A. Engine memproses antrean saat heartbeat pilot. Tombol manual di bawah khusus pemulihan.</p>
+          <p id="autoPublicationStatus" class="pub-progress" aria-live="polite">Memuat status...</p>
+          <div class="pub-actions"><button id="autoPublicationRequest" class="btn primary" type="button" disabled>Antrekan ulang (pemulihan)</button><button id="autoPublicationRefresh" class="btn light" type="button">Periksa status</button></div>
+        </div>
+      </section>
+
       <section class="pub-card" aria-labelledby="devicesTitle">
         <div class="pub-head"><div><span class="pub-kicker">Desired vs Applied</span><h2 id="devicesTitle">Status Revision Perangkat</h2></div><small id="devicesCount" class="muted">Memuat...</small></div>
         <div class="pub-table-wrap">
@@ -137,5 +146,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0"></script>
   <script src="../assets/js/supabase-client.js"></script>
   <script src="tv-publish-revision.js"></script>
+  <script type="module" src="tv-auto-publication.mjs"></script>
 </body>
 </html>

@@ -76,7 +76,7 @@ export function createRevisionSyncDependencies({
 
     async applyCandidate(prepared) {
       rollbackPresentation = await loadCurrentLkgPresentation(revisionStore);
-      presentationBridge.applyPresentationConfig(prepared.presentation);
+      presentationBridge.applyPresentationConfig(prepared.presentation, {candidate:true});
       candidateWasApplied = true;
       return Object.freeze({
         revision_id: prepared.revision_id,
@@ -89,6 +89,8 @@ export function createRevisionSyncDependencies({
         const promoted = await revisionStore.promoteCandidate(expectedRevisionId);
         candidateWasApplied = false;
         rollbackPresentation = null;
+        // Only after the candidate has become the local Last-Known-Good revision.
+        try { presentationBridge.commitScheduleConfig?.(expectedRevisionId); } catch { /* Do not roll back durable LKG for a notification failure. */ }
         return promoted;
       } catch (error) {
         if (candidateWasApplied) {

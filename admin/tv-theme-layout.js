@@ -46,6 +46,7 @@ const state = {
   session: null,
   profiles: [],
   currentProfile: null,
+  formBaseline: null,
 };
 
 function showStatus(message, isError = false) {
@@ -141,13 +142,32 @@ function fillForm(profile) {
   $("runningSpeed").value =
     profile.running_text_speed_px_per_second ?? 60;
 
+  $("runningFontSize").value = profile.theme?.running_text_font_size_px ?? 30;
+  window.mjhkThemePreviewProfile = profile;
   for (const [key] of THEME_FIELDS) {
     const value = themeValue(profile, key);
     $(`theme_${key}`).value = value;
     $(`picker_${key}`).value = value;
   }
 
+  state.formBaseline = captureThemeForm();
   updatePreview();
+}
+
+// Compare the values actually displayed, not the sparse source JSON.
+// Color case and numeric formatting are presentation-equivalent.
+function captureThemeForm() {
+  return JSON.stringify([
+    $("prayerPanelSide").value,
+    $("headerShowClock").checked,
+    $("headerShowMosque").checked,
+    $("headerShowGregorianDate").checked,
+    $("headerShowHijriDate").checked,
+    Number($("slideDuration").value),
+    Number($("runningSpeed").value),
+    Number($("runningFontSize").value),
+    ...THEME_FIELDS.map(([key]) => $(`theme_${key}`).value.trim().toLowerCase()),
+  ]);
 }
 
 async function loadProfiles() {
@@ -181,6 +201,7 @@ async function loadProfiles() {
 
   if (!selected) {
     state.currentProfile = null;
+    state.formBaseline = null;
     showStatus("Belum ada display profile.", true);
     return;
   }
@@ -219,6 +240,12 @@ async function saveProfile() {
   clearStatus();
 
   try {
+    // HF01: unchanged editor values must never invoke the mutating RPC.
+    if (state.formBaseline !== null && captureThemeForm() === state.formBaseline) {
+      showStatus("Tidak ada perubahan pada form. Tidak ada antrean baru.");
+      return;
+    }
+
     const currentTheme =
       profile.theme &&
       typeof profile.theme === "object" &&
@@ -228,13 +255,17 @@ async function saveProfile() {
 
     const slideDuration = Number($("slideDuration").value);
     const runningSpeed = Number($("runningSpeed").value);
-
-    if (!Number.isFinite(slideDuration) || slideDuration < 1 || slideDuration > 300) {
-      throw new Error("Durasi slideshow harus 1–300 detik.");
+    const runningFontSize = Number($("runningFontSize").value);
+    if (!Number.isInteger(runningFontSize) || runningFontSize < 20 || runningFontSize > 48) {
+      throw new Error("Ukuran running text harus 20–48 px.");
     }
 
-    if (!Number.isFinite(runningSpeed) || runningSpeed < 1 || runningSpeed > 500) {
-      throw new Error("Running text speed harus 1–500 px/detik.");
+    if (!Number.isInteger(slideDuration) || slideDuration < 3 || slideDuration > 300) {
+      throw new Error("Durasi slideshow harus 3–300 detik.");
+    }
+
+    if (!Number.isInteger(runningSpeed) || runningSpeed < 5 || runningSpeed > 300) {
+      throw new Error("Running text speed harus 5–300 px/detik.");
     }
 
     const payload = {
@@ -248,17 +279,19 @@ async function saveProfile() {
       theme: {
         ...currentTheme,
         ...collectTheme(),
+        running_text_font_size_px: runningFontSize,
       },
     };
 
-    const { data, error } = await db
-      .from("tv_display_profiles")
-      .update(payload)
-      .eq("id", profile.id)
-      .select()
-      .single();
-
-    if (error) throw error;
+    const result = await db.rpc("tv_admin_m2b33b2_theme",{
+      p_profile_id:profile.id,p_expected:Object.fromEntries(Object.keys(payload).map(key=>[key,profile[key]])),p_payload:payload
+    });
+    if(result.error)throw result.error;
+    if (result.data?.saved !== true || !result.data.profile ||
+        (result.data.changed !== false && !result.data.queue)) {
+      throw Error("Simpan belum terverifikasi. Refresh terlebih dahulu.");
+    }
+    const data=result.data.profile;
 
     const index = state.profiles.findIndex((item) => item.id === data.id);
     if (index >= 0) {
@@ -269,7 +302,9 @@ async function saveProfile() {
     fillForm(data);
 
     showStatus(
-      "Theme & Layout berhasil disimpan. Belum dipublish ke revision TV."
+      result.data.changed === false
+        ? "Tidak ada perubahan konfigurasi. Tidak ada antrean baru."
+        : "Theme & Layout tersimpan. Pembaruan TV Pilot masuk antrean otomatis."
     );
   } catch (error) {
     console.error(error);

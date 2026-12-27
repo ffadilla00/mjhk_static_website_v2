@@ -4,6 +4,7 @@ import { derivePilotReleaseState } from './tv-pilot-release-state.mjs';
 const db = window.mjhkSupabase;
 const CONFIRM = 'ACTIVATE MJHK E2E TV A FINANCE 2 PAGES';
 const CANCEL = 'CANCEL MJHK E2E TV A FINANCE BEFORE PUBLISH';
+const AUTO_CMS_READ_ONLY = true;
 const $ = id => document.getElementById(id);
 let report = null;
 let attestation = null;
@@ -19,8 +20,8 @@ function updateControls() {
   $('refreshGate').disabled = busy;
   const confirmed = $('typedConfirmation').value.trim() === CONFIRM;
   const checked = $('workerVerified').checked && $('simulatorReady').checked && $('pilotOnly').checked;
-  $('activate').disabled = busy || !sessionReady || state?.canActivate !== true || !confirmed || !checked;
-  $('cancel').disabled = busy || !sessionReady || state?.canCancel !== true || $('cancelPhrase').value.trim() !== CANCEL;
+  $('activate').disabled = AUTO_CMS_READ_ONLY || busy || !sessionReady || state?.canActivate !== true || !confirmed || !checked;
+  $('cancel').disabled = AUTO_CMS_READ_ONLY || busy || !sessionReady || state?.canCancel !== true || $('cancelPhrase').value.trim() !== CANCEL;
 }
 function render(reportValue, attestationValue) {
   report = reportValue;
@@ -43,10 +44,10 @@ function render(reportValue, attestationValue) {
   }
   $('gateDetail').textContent = JSON.stringify({
     gate_errors:report?.errors, items:report?.items, phase:report?.phase,
-    publication_verified:attestation?.published_synced === true,
+    publication_verified:report?.phase==="M2-B2" ? report.published_synced===true : attestation?.published_synced === true,
     publication_errors:attestation?.errors, publication_revision:attestation?.revision_number,
   },null,2);
-  announce(state.message, state.code === 'BLOCKED');
+  announce(state.message+' Approval baru dilakukan dari Slideshow.', state.code === 'BLOCKED');
   updateControls();
 }
 async function refresh() {
@@ -60,11 +61,11 @@ async function refresh() {
     if (!session.data?.session) { window.location.href = 'login.html'; return; }
     sessionReady = true;
     $('identity').textContent = `Login sebagai ${safe(session.data.session.user?.email,'admin')}`;
-    const [gateResponse, publicationResponse] = await Promise.all([
-      db.rpc('tv_admin_bridge_pilot_release_gate'),
-      db.rpc('tv_admin_bridge_pilot_publication_status'),
-    ]);
+    const gateResponse = await db.rpc('tv_admin_bridge_pilot_release_gate');
     if (gateResponse.error) throw gateResponse.error;
+    const publicationResponse = gateResponse.data?.phase === "M2-B2"
+      ? {data:{published_synced:gateResponse.data.published_synced,errors:gateResponse.data.errors}}
+      : await db.rpc('tv_admin_bridge_pilot_publication_status');
     if (publicationResponse.error) throw publicationResponse.error;
     if (!gateResponse.data || typeof gateResponse.data !== 'object' ||
         !publicationResponse.data || typeof publicationResponse.data !== 'object')
@@ -80,6 +81,8 @@ async function refresh() {
   } finally { busy = false; updateControls(); }
 }
 async function execute(action) {
+  // Legacy mutation controls are retired; this page now monitors only.
+  if(AUTO_CMS_READ_ONLY)return;
   if (busy || !sessionReady || !report?.pilot_desired_revision_id || state?.code === 'PUBLISHED_SYNCED') return;
   const activating = action === 'activate';
   if (activating && (state?.canActivate !== true || $('typedConfirmation').value.trim() !== CONFIRM ||

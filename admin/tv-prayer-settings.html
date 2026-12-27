@@ -53,14 +53,14 @@
           <strong>Source Editor</strong>
           <p>
             Mengedit <code>tv_system_settings</code> dan <code>tv_prayer_rules</code>.
-            Audio pre-Adhan, custom beep file, device runtime, dan revision tidak disentuh.
+            Custom beep file dan runtime tidak diubah. Simpan mengantrekan revision pilot.
           </p>
         </div>
         <div class="status-chips" aria-label="Boundary Phase 4D-C1">
           <span>SOURCE CRUD</span>
           <span>PRAYER ONLY</span>
           <span>NO AUDIO UPLOAD</span>
-          <span>NO PUBLISH</span>
+          <span>AUTO QUEUE · PILOT</span>
         </div>
       </section>
 
@@ -100,7 +100,7 @@
             <label class="field json-field">
               <span>Prayer Calculation Config (JSON)</span>
               <textarea id="prayerCalculationConfig" rows="4" spellcheck="false"></textarea>
-              <small>Disimpan sebagai JSON object. Default saat ini: <code>{}</code>.</small>
+              <small>Default <code>{}</code> (Subuh 20°, Isya 18°, faktor Ashar 1). Parameter opsional: <code>fajr_angle</code>, <code>isha_angle</code>, <code>asr_factor</code>. Method: default, kemenag, indonesia, custom. Gunakan adjustment waktu per salat untuk kalibrasi.</small>
             </label>
           </div>
 
@@ -159,6 +159,7 @@
 
           <div class="section-block">
             <h3>Fullscreen Threshold</h3>
+            <p class="section-note">Countdown selalu fullscreen di atas running text. Threshold menandai sisa waktu dengan aksen warna lebih jelas, tanpa mengubah durasi. Nilai 0: tanpa aksen khusus. Berlaku pada pilot jadwal otomatis setelah TV Pilot menerima revision otomatis.</p>
             <div class="field-grid two">
               <label class="field">
                 <span>Adhan Threshold</span>
@@ -209,11 +210,12 @@
 
           <div class="section-block">
             <h3>Salat Jum'at</h3>
+            <p class="section-note">Untuk Jumat otomatis di player pilot, pilih Berdasarkan Durasi. Isi durasi salat di sini dan durasi Adzan + Khutbah di aturan Jumat, kemudian Simpan.</p>
             <div class="field-grid two">
               <label class="field">
                 <span>Mode Selesai</span>
                 <select id="jumatPrayerEndMode">
-                  <option value="manual">Manual</option>
+                  <option value="manual">Manual (belum didukung scheduler pilot)</option>
                   <option value="duration">Berdasarkan Durasi</option>
                 </select>
               </label>
@@ -225,6 +227,21 @@
               </label>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head with-action">
+          <div>
+            <h2>Periksa Jadwal Otomatis</h2>
+            <p>Uji form saat ini untuk hari ini dan tujuh hari berikutnya. Tidak menyimpan atau publish.</p>
+          </div>
+          <button type="button" class="btn" id="checkPrayerDraftBtn">Periksa Jadwal</button>
+        </div>
+        <div class="panel-body">
+          <p id="prayerDraftStatus" class="section-note" role="status">Pilih Periksa Jadwal untuk menghitung jadwal hari ini dan memvalidasi durasi.</p>
+          <div id="prayerDraftRows" class="field-grid three"></div>
+          <p class="section-note">Bandingkan dengan jadwal resmi yang disepakati pengurus masjid. Jika ada selisih, gunakan adjustment.</p>
         </div>
       </section>
 

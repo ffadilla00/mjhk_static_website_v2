@@ -39,7 +39,7 @@ export const STATE_DEFINITIONS = Object.freeze({
   },
   IQAMAH_COUNTDOWN: {
     title: "Menuju Iqamah",
-    message: "Mohon jamaah segera merapatkan dan meluruskan shaf.",
+    message: "Manfaatkan jeda menuju iqamah untuk shalat sunnah Qabliyah dan Berdoa.",
     tone: "quiet",
     overlay: true,
     priority: 85,
@@ -68,7 +68,7 @@ export const STATE_DEFINITIONS = Object.freeze({
   },
   SYURUQ: {
     title: "Waktu Syuruq",
-    message: "Mohon tunggu 10 menit sebelum melaksanakan shalat Isyraq.",
+    message: "Mohon tunggu hingga hitung mundur selesai.",
     tone: "warning",
     overlay: true,
     priority: 65,
@@ -76,7 +76,7 @@ export const STATE_DEFINITIONS = Object.freeze({
   },
   ISYRAQ: {
     title: "Waktu Isyraq",
-    message: "Waktu pelaksanaan shalat Isyraq. Default simulasi: 3 menit.",
+    message: "Waktu pelaksanaan shalat Isyraq.",
     tone: "normal",
     overlay: true,
     priority: 65,
@@ -84,7 +84,7 @@ export const STATE_DEFINITIONS = Object.freeze({
   },
   IMSAK: {
     title: "Waktu Imsak",
-    message: "Mode Ramadan aktif. Slot Syuruq pada panel jadwal diganti dengan Imsak.",
+    message: "Mode Ramadan aktif. Waktu Imsak telah tiba.",
     tone: "ramadan",
     overlay: true,
     priority: 68,

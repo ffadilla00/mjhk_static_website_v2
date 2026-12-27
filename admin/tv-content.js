@@ -29,6 +29,8 @@ const state = {
   contents: [],
   editing: null,
   deleting: null,
+  manualPlaylist: new Map(),
+  playlistReady: false,
 };
 
 let pendingImageFile = null;
@@ -77,8 +79,17 @@ async function loadContents() {
       (row) => row.source_type == null || row.source_type === "manual"
     );
 
-    state.contents =
-      await hydratePrivatePreviews(slideshowRows);
+    state.contents = await hydratePrivatePreviews(slideshowRows);
+    state.manualPlaylist = new Map();
+    state.playlistReady = true;
+    if (slideshowRows.length) {
+      const result = await db.from("tv_playlist_items").select("id,content_id,active,sort_order,device_scope").in("content_id",slideshowRows.map(r=>r.id));
+      if (result.error) state.playlistReady = false;
+      else for (const row of result.data || []) {
+        if (state.manualPlaylist.has(row.content_id)) state.playlistReady=false;
+        state.manualPlaylist.set(row.content_id,row);
+      }
+    }
 
     renderContents();
 
@@ -256,6 +267,45 @@ function renderCard(item) {
 
   foot.append(schedule, updated);
   body.append(head, meta, foot);
+  const playlist = state.manualPlaylist.get(item.id);
+  if (state.playlistReady && ["draft","published"].includes(item.status)) {
+    const controls=document.createElement("div");
+    controls.className="manual-pilot-controls";
+    controls.addEventListener("click",e=>e.stopPropagation());
+    controls.addEventListener("keydown",e=>e.stopPropagation());
+    const label=document.createElement("label");
+    label.textContent="Urutan pilot ";
+    const order=document.createElement("input");
+    order.type="number";order.min="1";order.max="9999";order.step="1";
+    order.value=String(playlist?.sort_order ?? 300);
+    order.setAttribute("aria-label","Urutan tayang pilot");
+    label.append(order);
+    const button=document.createElement("button");
+    button.type="button";button.className="btn "+(playlist?.active ? "light" : "primary");
+    button.textContent=playlist?.active ? "Nonaktifkan Pilot" : "Aktifkan Pilot";
+    const publishedOwned=item.status==="published" && item.metadata?.pilot_library?.decision==="approved";
+    button.disabled= item.status!=="draft" && !publishedOwned;
+    button.addEventListener("click",async()=>{
+      if (!order.checkValidity()) { order.reportValidity(); return; }
+      const enabled=!playlist?.active;
+      if (!confirm(`${enabled?"Aktifkan":"Nonaktifkan"} "${item.title}" khusus MJHK E2E TV A? Perubahan TV masuk antrean otomatis.`)) return;
+      button.disabled=true;
+      try {
+        const {data,error}=await db.rpc("tv_admin_m2b33b2_manual_playlist",{
+          p_content_id:item.id,p_expected_updated_at:item.updated_at,p_enabled:enabled,
+          p_sort_order:Number(order.value),p_confirmation:"MANUAL PILOT MJHK E2E TV A"
+        });
+        if (error) throw error;
+        if (data?.enabled!==enabled||!data.queue) throw new Error("Konfirmasi RPC tidak sesuai");
+        await loadContents();
+        showStatus("Playlist tersimpan. Pembaruan TV Pilot masuk antrean otomatis.", "success",5000);
+      } catch(error) { showStatus("Aksi pilot gagal atau belum terverifikasi: "+safeMessage(error),"error",7000); button.disabled=false; }
+    });
+    controls.append(label,button);
+    const info=document.createElement("small");
+    info.textContent=playlist?.active?"AKTIF di CMS · cek status revision":item.status==="published"?"NONAKTIF · media revision dipertahankan":"Draft · belum tayang";
+    controls.append(info);body.append(controls);
+  }
   card.append(preview, body);
 
   card.addEventListener(
@@ -516,6 +566,10 @@ function resetPendingImage() {
 }
 
 function openEditor(item = null) {
+  if (item && item.status !== "draft") {
+    showStatus("Konten published terkunci untuk menjaga media revision. Nonaktifkan melalui kartu atau buat draft baru.","error",5000);
+    return;
+  }
   state.editing = item;
 
   $("#editorTitle").textContent =
@@ -523,6 +577,7 @@ function openEditor(item = null) {
 
   $("#contentId").value =
     item?.id || "";
+  $("#manualOrderInput").value="300";
   $("#titleInput").value =
     item?.title || "";
   $("#contentTypeInput").value =
@@ -618,8 +673,9 @@ async function saveEditor(event) {
     return;
   }
 
-  const saveButton =
-    $("#saveBtn");
+  const publish=event.submitter?.id==="saveAndActivateBtn";
+  const saveButton = publish?$("#saveAndActivateBtn"):$("#saveBtn");
+  $("#saveBtn").disabled=$("#saveAndActivateBtn").disabled=true;
   saveButton.disabled = true;
   saveButton.textContent =
     "Menyimpan...";
@@ -627,11 +683,6 @@ async function saveEditor(event) {
   let uploadedPath = null;
 
   try {
-    const oldStoragePath =
-      state.editing?.storage_bucket === STORAGE_BUCKET
-        ? state.editing.storage_path
-        : null;
-
     const needsImage =
       basePayload.content_type === "image" ||
       basePayload.content_type === "image_text";
@@ -682,7 +733,14 @@ async function saveEditor(event) {
 
     let result;
 
-    if (state.editing) {
+    if(publish){
+      const order=Number($("#manualOrderInput").value);
+      if(!Number.isInteger(order)||order<1||order>9999)throw Error("Urutan harus 1–9999.");
+      result=await db.rpc("tv_admin_m2b33b2_manual_save",{
+        p_id:state.editing?.id||null,p_expected_updated_at:state.editing?.updated_at||null,p_payload:payload,p_sort_order:order
+      });
+      if(!result.error&&(result.data?.enabled!==true||!result.data.queue))throw Error("Simpan belum terverifikasi. Refresh terlebih dahulu.");
+    } else if (state.editing) {
       result =
         await db
           .from("tv_content")
@@ -692,6 +750,7 @@ async function saveEditor(event) {
             state.editing.id
           )
           .or("source_type.is.null,source_type.eq.manual")
+          .eq("status","draft")
           .select(
             "id,title,content_type,status,storage_bucket,storage_path,updated_at"
           )
@@ -711,24 +770,10 @@ async function saveEditor(event) {
       throw result.error;
     }
 
-    const newStoragePath =
-      result.data?.storage_bucket === STORAGE_BUCKET
-        ? result.data.storage_path
-        : null;
-
-    if (
-      oldStoragePath &&
-      oldStoragePath !== newStoragePath
-    ) {
-      void removeStoredObject(
-        oldStoragePath
-      );
-    }
-
     $("#editorDialog").close();
 
     showStatus(
-      state.editing
+      publish?"Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.":state.editing
         ? "Draft berhasil diperbarui."
         : "Draft berhasil dibuat.",
       "success",
@@ -739,12 +784,9 @@ async function saveEditor(event) {
     resetPendingImage();
 
     await loadContents();
+    if(publish)showStatus("Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.","success",5000);
   } catch (error) {
-    if (uploadedPath) {
-      await removeStoredObject(
-        uploadedPath
-      );
-    }
+    // Do not delete a newly uploaded object after an uncertain RPC response.
 
     console.error(
       "MJHK TV content save failed",
@@ -755,9 +797,8 @@ async function saveEditor(event) {
       safeMessage(error)
     );
   } finally {
-    saveButton.disabled = false;
-    saveButton.textContent =
-      "Simpan Draft";
+    $("#saveBtn").disabled=$("#saveAndActivateBtn").disabled=false;
+    saveButton.textContent=publish?"Simpan & Tayang Pilot":"Simpan Draft";
   }
 }
 
@@ -793,22 +834,6 @@ async function uploadPendingImage(file) {
   if (error) throw error;
 
   return path;
-}
-
-async function removeStoredObject(path) {
-  if (!path) return;
-
-  const { error } =
-    await db.storage
-      .from(STORAGE_BUCKET)
-      .remove([path]);
-
-  if (error) {
-    console.warn(
-      "MJHK TV storage cleanup failed",
-      safeErrorCode(error)
-    );
-  }
 }
 
 function buildContentPayload() {
@@ -965,11 +990,6 @@ async function confirmDelete() {
   button.textContent =
     "Menghapus...";
 
-  const storagePath =
-    state.deleting.storage_bucket === STORAGE_BUCKET
-      ? state.deleting.storage_path
-      : null;
-
   try {
     const { error } =
       await db
@@ -979,15 +999,10 @@ async function confirmDelete() {
           "id",
           state.deleting.id
         )
-        .or("source_type.is.null,source_type.eq.manual");
+        .or("source_type.is.null,source_type.eq.manual")
+      .eq("status","draft").select("id").single();
 
     if (error) throw error;
-
-    if (storagePath) {
-      await removeStoredObject(
-        storagePath
-      );
-    }
 
     $("#deleteDialog").close();
     $("#editorDialog").close();

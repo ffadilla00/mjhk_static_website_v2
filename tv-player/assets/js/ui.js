@@ -4,8 +4,9 @@ import {
   shouldShowRunningText,
   setRuntimeStatePolicies,
 } from "./visual-config.js";
-import { calculatePrayerRows } from "./prayer-calculation.js";
+import { calculatePrayerRows, formatHijriDate } from "./prayer-calculation.js";
 import { PrivateMediaResolver } from "./private-media-resolver.mjs";
+import { findDedicatedScreenMedia } from "./dedicated-screen-media.mjs";
 
 const DEFAULT_PRAYERS = Object.freeze([
   ["Subuh", "04:33"],
@@ -16,12 +17,11 @@ const DEFAULT_PRAYERS = Object.freeze([
   ["Isya", "19:02"],
 ]);
 
-// Per Phase 1 requirement, the display SLOT that normally says Syuruq
-// changes to Imsak during Ramadan. The row order intentionally remains
-// identical to the normal panel.
+// Ramadan adds Imsak before Subuh without replacing Syuruq.
 const RAMADAN_PRAYERS = Object.freeze([
-  ["Subuh", "04:33"],
   ["Imsak", "04:23"],
+  ["Subuh", "04:33"],
+  ["Syuruq", "05:44"],
   ["Dzuhur", "11:52"],
   ["Ashar", "15:05"],
   ["Maghrib", "17:54"],
@@ -31,6 +31,7 @@ const RAMADAN_PRAYERS = Object.freeze([
 let lastVisualState = null;
 let activeRuntime = null;
 let stateMediaResolver = null;
+let stateAssetRequest = null;
 
 export function scaleStage(stage) {
   const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
@@ -44,6 +45,8 @@ export function applyVisualConfig(refs, config = VISUAL_CONFIG) {
   root.style.setProperty("--cfg-header-text", config.theme.headerText);
   root.style.setProperty("--cfg-running-bg", config.theme.runningBackground);
   root.style.setProperty("--cfg-running-text", config.theme.runningText);
+  const fontSize = Number(config.theme.runningFontSize);
+  root.style.setProperty("--cfg-running-font-size", `${Number.isFinite(fontSize) && fontSize >= 20 && fontSize <= 48 ? fontSize : 30}px`);
   root.style.setProperty("--cfg-running-label-bg", config.theme.runningLabelBackground);
   root.style.setProperty("--cfg-running-label-text", config.theme.runningLabelText);
   root.style.setProperty("--cfg-prayer-panel-bg", config.theme.prayerPanelBackground);
@@ -95,6 +98,7 @@ export function applyRuntimePresentationConfig(refs, typedConfig) {
       headerText: theme.header_text || VISUAL_CONFIG.theme.headerText,
       runningBackground: theme.running_bg || VISUAL_CONFIG.theme.runningBackground,
       runningText: theme.running_text || VISUAL_CONFIG.theme.runningText,
+      runningFontSize: theme.running_text_font_size_px,
       runningLabelBackground: theme.running_label_bg || VISUAL_CONFIG.theme.runningLabelBackground,
       runningLabelText: theme.running_label_text || VISUAL_CONFIG.theme.runningLabelText,
       prayerPanelBackground: theme.prayer_panel_bg || VISUAL_CONFIG.theme.prayerPanelBackground,
@@ -111,8 +115,16 @@ export function applyRuntimePresentationConfig(refs, typedConfig) {
 
   activeRuntime = typedConfig;
   applyVisualConfig(refs, mapped);
-  hydrateRuntimeStateAssets(typedConfig);
-  renderPrayerRows(refs.prayerRows, false, new Date(), typedConfig);
+  for (const [element, visible] of [
+    [refs.clockTime, profile.header_show_clock !== false],
+    [refs.clockDate, profile.header_show_gregorian_date !== false],
+    [refs.mosqueName?.closest?.(".header-identity"), profile.header_show_mosque !== false],
+    [refs.hijriDate, profile.header_show_hijri_date === true],
+  ]) if (element) element.classList.toggle("is-hidden", !visible);
+  stateAssetRequest = null;
+  stateMediaResolver?.clear();
+  setRuntimeStatePolicies(new Map());
+  renderPrayerRows(refs.prayerRows, null, new Date(), typedConfig);
 }
 
 export function setPrayerPanelPosition(refs, position) {
@@ -122,20 +134,35 @@ export function setPrayerPanelPosition(refs, position) {
 }
 
 export function renderPrayerRows(container, ramadanMode, now = new Date(), runtime = activeRuntime) {
-  const source = runtime ? calculatePrayerRows(runtime, now) :
-    (ramadanMode ? RAMADAN_PRAYERS : DEFAULT_PRAYERS);
-  const highlightedName = getNextPrayerName(source, now);
+  const strict = typeof document !== "undefined" && document.documentElement?.dataset?.playerMode === "production";
+  const source = runtime ? calculatePrayerRows(runtime, now, ramadanMode, { strict }) :
+    (strict ? [] : ramadanMode ? RAMADAN_PRAYERS : DEFAULT_PRAYERS);
+  let highlightedName = "";
+  try { highlightedName = getNextPrayerName(source, now, runtime?.system_settings?.timezone); } catch {}
+  if (!source.length) {
+    if (container.dataset) delete container.dataset.prayerCount;
+    container.innerHTML = '<div class="prayer-row">Jadwal belum tersedia</div>';
+    return;
+  }
+  if (container.dataset) container.dataset.prayerCount = String(source.length);
 
-  container.innerHTML = source.map(([name, time]) => `
+  const html = source.map(([name, time]) => `
     <div class="prayer-row ${name === highlightedName ? "is-next" : ""}">
       <span class="prayer-name">${escapeHtml(name)}</span>
       <span class="prayer-time">${escapeHtml(time)}</span>
     </div>
   `).join("");
+  if (container.innerHTML !== html) container.innerHTML = html;
 }
 
-export function renderState(snapshot, refs) {
+export function renderState(snapshot, refs, {schedule=null,runtime=activeRuntime,previewAssetUrl=undefined}={}) {
   const { definition } = snapshot;
+  if (previewAssetUrl === undefined) requestRuntimeStateAsset(snapshot.state,runtime);
+  else {
+    // The authenticated CMS resolves preview media; never call the device gateway.
+    const base = VISUAL_CONFIG.stateScreens[snapshot.state];
+    setRuntimeStatePolicies(base?.customizable && previewAssetUrl ? new Map([[snapshot.state, {assetUrl:previewAssetUrl}]]) : new Map());
+  }
   const screenPolicy = getStateScreenPolicy(snapshot.state);
 
   refs.currentStateCode.textContent = snapshot.state;
@@ -144,16 +171,24 @@ export function renderState(snapshot, refs) {
   refs.stateOverlay.dataset.owner = screenPolicy.owner;
   refs.stateOverlay.dataset.renderMode = screenPolicy.renderMode;
   refs.stateBadge.textContent = snapshot.state.replaceAll("_", " ");
-  refs.stateTitle.textContent = definition.title;
+  const scheduleNames={subuh:"Subuh",dzuhur:"Dzuhur",ashar:"Ashar",maghrib:"Maghrib",isya:"Isya"};
+  const prayerName=scheduleNames[schedule?.prayer];
+  refs.stateTitle.textContent = ["PRE_ADHAN","IQAMAH_COUNTDOWN"].includes(snapshot.state) && prayerName ?
+    definition.title+" "+prayerName : definition.title;
   refs.stateMessage.textContent = definition.message;
 
   applyStateAsset(refs.stateOverlay, screenPolicy);
 
   refs.stateOverlay.classList.toggle("is-hidden", !definition.overlay);
+  const countdownMode=schedule?.presentation;
+  // Full-frame countdown (above ticker) is a visual policy only; state/alarms are unchanged.
+  refs.tvStage.dataset.countdownPresentation=["countdown","urgent"].includes(countdownMode)?countdownMode:"dedicated";
 
-  if (definition.countdownLabel && snapshot.remainingSeconds > 0) {
+  const hasCountdown = Boolean(definition.countdownLabel && snapshot.remainingSeconds > 0);
+  refs.stateOverlay.classList.toggle("has-live-countdown", hasCountdown);
+  if (hasCountdown) {
     refs.countdownBox.classList.remove("is-hidden");
-    refs.countdownLabel.textContent = definition.countdownLabel;
+    refs.countdownLabel.textContent = snapshot.state === "SYURUQ" ? "Menuju Isyraq" : definition.countdownLabel;
     refs.countdownValue.textContent = formatSeconds(snapshot.remainingSeconds);
   } else {
     refs.countdownBox.classList.add("is-hidden");
@@ -162,7 +197,7 @@ export function renderState(snapshot, refs) {
   const runningTextVisible = shouldShowRunningText(snapshot.state);
   refs.tvStage.classList.toggle("running-text-hidden", !runningTextVisible);
 
-  renderPrayerRows(refs.prayerRows, snapshot.ramadanMode, new Date(), activeRuntime);
+  renderPrayerRows(refs.prayerRows, snapshot.ramadanMode, new Date(), runtime);
   refs.ramadanToggle.checked = snapshot.ramadanMode;
 
   if (lastVisualState !== snapshot.state && definition.overlay) {
@@ -171,49 +206,41 @@ export function renderState(snapshot, refs) {
   lastVisualState = snapshot.state;
 }
 
-async function hydrateRuntimeStateAssets(typedConfig) {
-  const assets = Array.isArray(typedConfig?.state_assets) ? typedConfig.state_assets : [];
-  const contentById = new Map((typedConfig?.content || []).map((item) => [String(item.id), item]));
-  const policies = new Map();
+// Resolve only the screen being displayed, not all nine screen images on Home.
+function requestRuntimeStateAsset(state, runtime=activeRuntime) {
+  if (stateAssetRequest?.state === state && stateAssetRequest?.config === runtime) return;
+  const request = { state, config: runtime };
+  stateAssetRequest = request;
+  setRuntimeStatePolicies(new Map());
+  const mediaId = findDedicatedScreenMedia(runtime, state);
+  if (!mediaId || !runtime?.revision_id) return;
   if (!stateMediaResolver) stateMediaResolver = new PrivateMediaResolver();
-
-  for (const asset of assets) {
-    if (asset?.enabled === false || !asset?.state_code) continue;
-    const content = asset.content_id ? contentById.get(String(asset.content_id)) : null;
-    const mediaId = asset.content_id && content?.content_type === "image" ? String(asset.content_id) : null;
-    let assetUrl = asset.asset_url || asset.storage_url || null;
-    if (mediaId) {
-      try {
-        assetUrl = await stateMediaResolver.resolve(mediaId, typedConfig.revision_id);
-      } catch {
-        assetUrl = null;
-      }
-    }
-    policies.set(asset.state_code, { assetUrl });
-  }
-  setRuntimeStatePolicies(policies);
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mjhk:state-assets-ready"));
+  stateMediaResolver.resolve(mediaId, runtime.revision_id).then(assetUrl => {
+    // A previous state or revision can complete after a new one has arrived.
+    if (stateAssetRequest !== request) return;
+    setRuntimeStatePolicies(new Map([[state, { assetUrl }]]));
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("mjhk:state-assets-ready"));
+  }).catch(() => {
+    // Keep the built-in template when the private asset is unavailable.
+    // Retry on the next state entry or revision application.
+  });
 }
 
-export function updateClock(timeEl, dateEl, hijriEl) {
-  const now = new Date();
-
-  timeEl.textContent = new Intl.DateTimeFormat("id-ID", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(now);
-
-  dateEl.textContent = new Intl.DateTimeFormat("id-ID", {
-    weekday: "long",
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  }).format(now);
-
-  // Placeholder until Phase 3B/3C config/revision supplies the authoritative
-  // Hijri date + adjustment.
-  hijriEl.textContent = "Tanggal Hijriah • Simulator";
+export function updateClock(timeEl, dateEl, hijriEl, now = new Date(), settings = {}) {
+  const timezone = settings?.timezone || "Asia/Jakarta";
+  try {
+    timeEl.textContent = new Intl.DateTimeFormat("id-ID", {
+      timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).format(now);
+    dateEl.textContent = new Intl.DateTimeFormat("id-ID", {
+      timeZone: timezone, weekday: "long", day: "2-digit", month: "long", year: "numeric",
+    }).format(now);
+    hijriEl.textContent = formatHijriDate(now, settings || {});
+  } catch {
+    timeEl.textContent = "--:--";
+    dateEl.textContent = "Timezone belum valid";
+    hijriEl.textContent = "--";
+  }
 }
 
 function applyStateAsset(stateOverlay, policy) {
@@ -235,8 +262,9 @@ function restartStateTransition(element) {
   element.classList.add("state-enter");
 }
 
-function getNextPrayerName(prayers, now) {
-  const currentMinutes = (now.getHours() * 60) + now.getMinutes();
+function getNextPrayerName(prayers, now, timezone) {
+  const parts = new Intl.DateTimeFormat("en-GB",{timeZone:timezone || "Asia/Jakarta",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now);
+  const currentMinutes = Number(parts.find(p=>p.type==="hour")?.value)*60 + Number(parts.find(p=>p.type==="minute")?.value);
   const chronological = prayers
     .map(([name, time]) => ({
       name,

@@ -65,7 +65,7 @@ export function selectLatestWeeklyFinance(rows, today = jakartaDateKey()) {
   matches.sort((a,b) =>
     String(b.periode_akhir).localeCompare(String(a.periode_akhir)) ||
     String(b.tanggal_publish || '').localeCompare(String(a.tanggal_publish || '')) ||
-    String(b.id).localeCompare(String(a.id))
+    (BigInt(b.id)>BigInt(a.id)?1:BigInt(b.id)<BigInt(a.id)?-1:0)
   );
   if (!matches.length) return null;
   const row = matches[0];
@@ -74,6 +74,6 @@ export function selectLatestWeeklyFinance(rows, today = jakartaDateKey()) {
     title: 'Laporan Keuangan Pekanan MJHK',
     from: isoDate(row.periode_awal), through: isoDate(row.periode_akhir),
     publishedAt: isoDate(row.tanggal_publish), updatedAt: row.updated_at || null,
-    pages: [row.image_url, row.image_url_page_2].map(safeHttpsUrl).filter(Boolean),
+    pages: [safeHttpsUrl(row.image_url), ...(row.image_url_page_2?[safeHttpsUrl(row.image_url_page_2)]:[])],
   };
 }

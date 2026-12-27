@@ -1,7 +1,7 @@
 import { TV_STATES, getStateDefinition } from "./states.js";
 
 export class TVStateEngine extends EventTarget {
-  constructor() {
+  constructor({ now = () => globalThis.performance?.now?.() ?? Date.now() } = {}) {
     super();
     this.state = TV_STATES.NORMAL;
     this.remainingSeconds = 0;
@@ -10,6 +10,9 @@ export class TVStateEngine extends EventTarget {
     this.scenarioIndex = -1;
     this.paused = false;
     this._timer = null;
+    this._now = now;
+    this._deadline = null;
+    this._pausedMs = null;
   }
 
   start() {
@@ -22,7 +25,7 @@ export class TVStateEngine extends EventTarget {
     if (this.paused) return;
 
     if (this.remainingSeconds > 0) {
-      this.remainingSeconds -= 1;
+      this.remainingSeconds = Math.max(0, Math.ceil((this._deadline - this._now()) / 1000));
 
       // IMPORTANT:
       // Do not emit an expired countdown frame (00:00) while the old state
@@ -44,10 +47,19 @@ export class TVStateEngine extends EventTarget {
     }
   }
 
-  setState(state, duration = 0) {
+  setState(state, duration = 0, { reason = "manual", from = this.state } = {}) {
     this.state = state;
-    this.remainingSeconds = Math.max(0, Number(duration) || 0);
-    this.emit();
+    this.remainingSeconds = Math.max(0, Math.ceil(Number(duration) || 0));
+    this._deadline = this.remainingSeconds > 0 ? this._now() + this.remainingSeconds * 1000 : null;
+    this._pausedMs = this.paused && this._deadline !== null ? this.remainingSeconds * 1000 : null;
+    this.emit(from !== state ? { from, to: state, reason } : null);
+  }
+
+  forceState(state) {
+    this.runningScenario = null;
+    this.scenarioIndex = -1;
+    this.paused = false;
+    this.setState(state, 0, { reason: "force" });
   }
 
   setRamadanMode(enabled) {
@@ -64,10 +76,10 @@ export class TVStateEngine extends EventTarget {
       this.ramadanMode = scenario.ramadan;
     }
 
-    this.advanceScenario();
+    this.advanceScenario(scenario.initialTransitionFrom);
   }
 
-  advanceScenario() {
+  advanceScenario(initialTransitionFrom) {
     if (!this.runningScenario) return;
 
     this.scenarioIndex += 1;
@@ -80,7 +92,13 @@ export class TVStateEngine extends EventTarget {
     }
 
     const step = this.runningScenario.steps[this.scenarioIndex];
-    this.setState(step.state, step.duration);
+    if (step.hold === true) {
+      this.runningScenario = null;
+      this.scenarioIndex = -1;
+      this.setState(step.state, 0, { reason: "scenario", from: initialTransitionFrom ?? this.state });
+      return;
+    }
+    this.setState(step.state, step.duration, { reason: "scenario", from: initialTransitionFrom ?? this.state });
   }
 
   reset() {
@@ -92,7 +110,15 @@ export class TVStateEngine extends EventTarget {
   }
 
   togglePause() {
-    this.paused = !this.paused;
+    if (this.paused) {
+      this.paused = false;
+      if (this._pausedMs !== null) this._deadline = this._now() + this._pausedMs;
+      this._pausedMs = null;
+    } else {
+      this.tick();
+      this.paused = true;
+      this._pausedMs = this._deadline === null ? null : Math.max(0, this._deadline - this._now());
+    }
     this.emit();
     return this.paused;
   }
@@ -107,7 +133,7 @@ export class TVStateEngine extends EventTarget {
     };
   }
 
-  emit() {
-    this.dispatchEvent(new CustomEvent("change", { detail: this.snapshot() }));
+  emit(transition = null) {
+    this.dispatchEvent(new CustomEvent("change", { detail: { ...this.snapshot(), transition } }));
   }
 }

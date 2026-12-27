@@ -1,10 +1,16 @@
+import { createProductionPrayerScheduler, isPilotScheduleEnabled, validatePilotPrayerConfig } from "./production-prayer-scheduler.mjs";
+import { DeviceSessionStore } from "./device-session.js";
+import { resolveRamadanMode } from "./prayer-calculation.js";
 import { TVStateEngine } from "./engine.js";
 import { TV_STATES } from "./states.js";
 import { SCENARIOS } from "./scenarios.js";
+import { createRuntimeBeepController } from "./runtime-beep.mjs";
+import { buildForcedCountdownScenario } from "./simulator-countdown.mjs";
 import { VISUAL_CONFIG } from "./visual-config.js";
 import {
   applyVisualConfig,
   renderState,
+  renderPrayerRows,
   scaleStage,
   setPrayerPanelPosition,
   updateClock,
@@ -37,6 +43,11 @@ const refs = {
   runScenario: document.querySelector("#runScenario"),
   stateSelect: document.querySelector("#stateSelect"),
   applyState: document.querySelector("#applyState"),
+  forcePrayerSelect: document.querySelector("#forcePrayerSelect"),
+  forceTimingStatus: document.querySelector("#forceTimingStatus"),
+  heartbeatStatus: document.querySelector("#heartbeatStatus"),
+  beepStatus: document.querySelector("#beepStatus"),
+  testBeep: document.querySelector("#testBeep"),
   prayerPositionSelect: document.querySelector("#prayerPositionSelect"),
   ramadanToggle: document.querySelector("#ramadanToggle"),
   pauseClock: document.querySelector("#pauseClock"),
@@ -53,19 +64,100 @@ const refs = {
 };
 
 const engine = new TVStateEngine();
+let activeTypedConfig = null;
+let ramadanOverride = null;
+const query = new URLSearchParams(window.location.search);
+const productionMode = query.get("mode") === "production";
+const scheduleRequested = productionMode && query.get("schedule") === "pilot";
+const schedulePilot = createProductionPrayerScheduler();
+let scheduleActive = false;
+let committedScheduleConfig = null;
+let scheduleRuntimeConfig = null;
+let scheduleFrame = null;
+const scheduleStatus = document.querySelector("#scheduleStatus");
+const scheduleWarning = document.querySelector("#scheduleWarning");
+const unlockAudioButton = document.querySelector("#unlockScheduleAudio");
+function canSchedule(config) {
+  return isPilotScheduleEnabled({ production: productionMode, optIn: scheduleRequested,
+    deviceCode: new DeviceSessionStore().load()?.deviceCode, config });
+}
+function syncRamadan() {
+  let effective = false;
+  const config = scheduleActive ? (scheduleRuntimeConfig || committedScheduleConfig) : activeTypedConfig;
+  try { effective = resolveRamadanMode(config?.system_settings,new Date(),productionMode ? null : ramadanOverride); }
+  catch { /* Invalid calendar configuration never enables Ramadan. */ }
+  if (engine.ramadanMode !== effective) engine.setRamadanMode(effective);
+}
+const runtimeBeep = createRuntimeBeepController({
+  onStatus: message => {
+    if (refs.beepStatus) refs.beepStatus.textContent = message;
+  },
+});
 
-const presentationBridge = createPresentationPlayerBridge();
+let audioReady = false;
+unlockAudioButton?.addEventListener("click", async () => {
+  if (!scheduleActive) return;
+  audioReady = await runtimeBeep.unlock();
+  unlockAudioButton.hidden = !scheduleActive || audioReady;
+});
+const presentationBridge = createPresentationPlayerBridge({ validateCandidate: config => {
+  if (canSchedule(config)) validatePilotPrayerConfig(config);
+} });
 
 window.addEventListener("mjhk:tv-config-applied", (event) => {
-  applyRuntimePresentationConfig(refs, event.detail?.config || null);
-  renderState(engine.snapshot(), refs);
+  activeTypedConfig = event.detail?.config || null;
+  runtimeBeep.setConfig(activeTypedConfig);
+  applyRuntimePresentationConfig(refs, activeTypedConfig);
+  syncRamadan();
+  renderCurrentState(engine.snapshot());
+});
+window.addEventListener("mjhk:tv-schedule-committed", (event) => {
+  committedScheduleConfig = event.detail?.config ?? null;
+  const enabled = canSchedule(committedScheduleConfig);
+  if (!enabled && scheduleActive) {
+    schedulePilot.reset();
+    scheduleRuntimeConfig = null;
+    scheduleFrame = null;
+    if (scheduleWarning) scheduleWarning.hidden = true;
+    runtimeBeep.cancel();
+    engine.reset();
+  }
+  scheduleActive = enabled;
+  schedulePilot.setConfig(enabled ? committedScheduleConfig : null);
+  if (unlockAudioButton) unlockAudioButton.hidden = !enabled || audioReady;
+  if (enabled) refreshSchedule();
+  else if (scheduleRequested && scheduleStatus) {
+    scheduleStatus.hidden = false;
+    scheduleStatus.textContent = "Jadwal pilot menunggu revision E2E TV A";
+  }
+});
+window.addEventListener("storage", (event) => {
+  if (scheduleActive && (!canSchedule(committedScheduleConfig) || (event.key === "mjhk.tv.revision.lkg.v1" && event.newValue === null))) {
+    scheduleActive = false;
+    schedulePilot.reset();
+    scheduleRuntimeConfig = null;
+    scheduleFrame = null;
+    if (scheduleWarning) scheduleWarning.hidden = true;
+    runtimeBeep.cancel();
+    engine.reset();
+    unlockAudioButton.hidden = true;
+    scheduleStatus.hidden = false;
+    scheduleStatus.textContent = "Sesi jadwal pilot tidak tersedia";
+  }
 });
 window.addEventListener("mjhk:state-assets-ready", () => {
-  renderState(engine.snapshot(), refs);
+  renderCurrentState(engine.snapshot());
 });
 const revisionStartupPromise =
   startRevisionStartupSync({ presentationBridge });
 
+window.addEventListener("mjhk:runtime-heartbeat", ({detail}) => {
+  if (!refs.heartbeatStatus) return;
+  const parts = [detail?.status, detail?.reason];
+  if (detail?.http_status) parts.push(`HTTP ${detail.http_status}`);
+  if (detail?.request_id) parts.push(detail.request_id);
+  refs.heartbeatStatus.textContent = `Heartbeat: ${parts.filter(Boolean).join(" · ")}`;
+});
 const runtimeHeartbeat =
   createRuntimeHeartbeat({ presentationBridge });
 const runtimeCommandPoller =
@@ -92,6 +184,7 @@ void revisionStartupPromise.finally(() => {
 });
 
 window.addEventListener("pagehide", () => {
+  runtimeBeep.close();
   runtimeOperationsSupervisor.stop();
   runtimeCommandCoordinator.stop();
 });
@@ -111,35 +204,70 @@ for (const code of Object.values(TV_STATES)) {
 }
 
 engine.addEventListener("change", (event) => {
-  renderState(event.detail, refs);
-  presentationBridge.setPresentationState(event.detail.state);
+  runtimeBeep.observe(event.detail);
+  refs.ramadanToggle.checked = event.detail.ramadanMode;
+  renderCurrentState(event.detail);
+  presentationBridge.setPresentationState(event.detail.state,{countdownTicker:scheduleActive && ["countdown","urgent"].includes(scheduleFrame?.presentation)});
   refs.pauseClock.textContent = event.detail.paused ? "Resume Scenario" : "Pause Scenario";
 });
 
 refs.runScenario.addEventListener("click", () => {
+  if (productionMode) return;
   const scenario = SCENARIOS[refs.scenarioSelect.value];
-  if (scenario) engine.runScenario(scenario);
+  if (scenario) {
+    runtimeBeep.cancel();
+    void runtimeBeep.unlock();
+    refs.forceTimingStatus.textContent = "Scenario: durasi uji singkat, bukan waktu operasional.";
+    if (typeof scenario.ramadan === "boolean" && !productionMode) ramadanOverride = scenario.ramadan;
+    engine.runScenario(scenario);
+  }
 });
 
 refs.applyState.addEventListener("click", () => {
-  engine.runningScenario = null;
-  engine.setState(refs.stateSelect.value, 0);
+  if (productionMode) return;
+  try {
+    const state = refs.stateSelect.value;
+    const scenario = buildForcedCountdownScenario(activeTypedConfig, state, refs.forcePrayerSelect.value);
+    runtimeBeep.cancel();
+    void runtimeBeep.unlock();
+    if (scenario) {
+      refs.forceTimingStatus.textContent = `${scenario.label} · durasi CMS: ${scenario.duration} detik`;
+      if (typeof scenario.ramadan === "boolean" && !productionMode) ramadanOverride = scenario.ramadan;
+    engine.runScenario(scenario);
+    } else {
+      refs.forceTimingStatus.textContent = "Force State: tampilan statis.";
+      engine.forceState(state);
+    }
+  } catch (error) {
+    refs.forceTimingStatus.textContent = `Force State diblokir: ${error.message}`;
+  }
 });
 
 refs.prayerPositionSelect.addEventListener("change", () => {
+  if (productionMode) return;
   setPrayerPanelPosition(refs, refs.prayerPositionSelect.value);
 });
 
 refs.ramadanToggle.addEventListener("change", () => {
-  engine.setRamadanMode(refs.ramadanToggle.checked);
+  if (productionMode) return;
+  ramadanOverride = refs.ramadanToggle.checked;
+  syncRamadan();
 });
 
 refs.pauseClock.addEventListener("click", () => {
+  if (productionMode) return;
   engine.togglePause();
 });
 
+refs.testBeep.addEventListener("click", () => { if (!productionMode) runtimeBeep.test(); });
+
 refs.resetPlayer.addEventListener("click", () => {
+  if (productionMode) return;
+  runtimeBeep.cancel();
+  refs.forceTimingStatus.textContent = "";
+  ramadanOverride = null;
   engine.reset();
+  syncRamadan();
 });
 
 refs.toggleDevPanel.addEventListener("click", () => {
@@ -149,8 +277,47 @@ refs.toggleDevPanel.addEventListener("click", () => {
     : "Hide";
 });
 
+function renderCurrentState(snapshot) {
+  renderState(snapshot, refs, {
+    schedule: scheduleActive ? scheduleFrame : null,
+    runtime: scheduleActive ? (scheduleRuntimeConfig || committedScheduleConfig) : activeTypedConfig,
+  });
+}
+
+function refreshSchedule() {
+  if (!scheduleActive) return;
+  const frame = schedulePilot.tick(Date.now());
+  scheduleRuntimeConfig = frame.config || committedScheduleConfig;
+  const previousFrame = scheduleFrame;
+  scheduleFrame = frame;
+  syncRamadan();
+  refs.tvStage.dataset.scheduleStatus = frame.status;
+  refs.tvStage.dataset.schedulePrayer = frame.prayer || "";
+  refs.tvStage.dataset.scheduleRevision = frame.revisionId || "";
+  if (scheduleWarning) scheduleWarning.hidden = !frame.forbiddenWarning;
+  if (scheduleStatus) {
+    scheduleStatus.textContent = frame.status === "scheduled" ? "" : "Jadwal pilot: " + (frame.error || frame.status);
+    scheduleStatus.hidden = frame.status === "scheduled";
+  }
+  // Production uses the wall-clock scheduler as sole state owner. No scenario timer.
+  if (engine.state !== frame.state || engine.remainingSeconds !== frame.remainingSeconds) {
+    engine.setState(frame.state, frame.remainingSeconds, {reason:"schedule"});
+  }
+  if (previousFrame?.presentation !== frame.presentation || previousFrame?.forbiddenWarning !== frame.forbiddenWarning) {
+    renderCurrentState(engine.snapshot());
+    presentationBridge.setPresentationState(frame.state,{countdownTicker:["countdown","urgent"].includes(frame.presentation)});
+  }
+  if (frame.cue) runtimeBeep.playScheduledCue(frame.cue, frame.cueConfig);
+}
+
 function refreshClock() {
-  updateClock(refs.clockTime, refs.clockDate, refs.hijriDate);
+  refreshSchedule();
+  const config = scheduleActive ? (scheduleRuntimeConfig || committedScheduleConfig) : activeTypedConfig;
+  const now = new Date();
+  updateClock(refs.clockTime, refs.clockDate, refs.hijriDate, now, config?.system_settings);
+  syncRamadan();
+  renderPrayerRows(refs.prayerRows,engine.ramadanMode, now, config);
+  presentationBridge.refreshTicker();
 }
 
 function applyModeFromQuery() {
@@ -168,4 +335,7 @@ applyModeFromQuery();
 scaleStage(refs.tvStage);
 refreshClock();
 window.setInterval(refreshClock, 1000);
-engine.start();
+if (scheduleRequested) {
+  engine.emit();
+  if (scheduleStatus) { scheduleStatus.hidden = false; scheduleStatus.textContent = "Jadwal pilot menunggu revision E2E TV A"; }
+} else engine.start();

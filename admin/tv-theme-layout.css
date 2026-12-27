@@ -401,3 +401,14 @@
   }
 }
 
+
+.home-preview {width:100%;aspect-ratio:16/9;object-fit:contain;background:#103c30;border-radius:8px;margin-bottom:10px}
+.home-preview[hidden] {display:none}
+.home-actions {display:flex;gap:8px;flex-wrap:wrap}
+#homeStatus {font-size:13px;line-height:1.5}
+
+.tv-preview-controls {display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px}
+.tv-preview-controls label {display:grid;gap:4px;font-size:12px;font-weight:600}
+.tv-preview-controls label[hidden] {display:none}
+.tv-preview-controls select,.tv-preview-controls input {max-width:210px;padding:6px;border:1px solid #cfdad4;border-radius:5px;background:white}
+#previewStatus,.preview-note {font-size:12px;line-height:1.5;color:#40594c;margin:8px 0}

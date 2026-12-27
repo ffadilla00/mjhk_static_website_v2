@@ -38,6 +38,7 @@ function intValue(id, min, max, { nullable = false } = {}) {
   const raw = $(id).value.trim();
 
   if (nullable && raw === "") return null;
+  if (raw === "") throw new Error(id+" wajib diisi.");
 
   const value = Number(raw);
 
@@ -49,7 +50,9 @@ function intValue(id, min, max, { nullable = false } = {}) {
 }
 
 function finiteNumber(id, min, max) {
-  const value = Number($(id).value);
+  const raw = $(id).value.trim();
+  if (!raw) throw new Error(id+" wajib diisi.");
+  const value = Number(raw);
 
   if (!Number.isFinite(value) || value < min || value > max) {
     throw new Error(`${id} harus berada pada rentang ${min}–${max}.`);
@@ -113,11 +116,7 @@ function fillSystemSettings(row) {
   $("latitude").value = row.latitude ?? "";
   $("longitude").value = row.longitude ?? "";
 
-  const calc =
-    row.prayer_calculation_config &&
-    typeof row.prayer_calculation_config === "object"
-      ? row.prayer_calculation_config
-      : {};
+  const calc = row.prayer_calculation_config === undefined ? {} : row.prayer_calculation_config;
 
   $("prayerCalculationConfig").value =
     JSON.stringify(calc, null, 2);
@@ -226,7 +225,7 @@ function renderPrayerRules(rows) {
         </label>
 
         <label class="field">
-          <span>Jeda Adhan</span>
+          <span>${isFriday ? "Durasi Adzan + Khutbah Jumat" : "Jeda Adhan"}</span>
           <input
             id="rule_${row.prayer_code}_adhan_pause_minutes"
             type="number"
@@ -235,7 +234,7 @@ function renderPrayerRules(rows) {
             step="1"
             value="${row.adhan_pause_minutes ?? 0}"
           >
-          <small>0–60 menit</small>
+          <small>${isFriday ? "1–60 menit untuk Jumat otomatis, mulai dari Adzan." : "0–60 menit"}</small>
         </label>
 
         <label class="field">
@@ -266,7 +265,7 @@ function renderPrayerRules(rows) {
 
         ${
           isFriday
-            ? '<p class="nullable-note">Contract Jum\'at saat ini memang memakai NULL untuk durasi salat, countdown iqamah, dan jeda iqamah. Editor mempertahankan nilai kosong tersebut.</p>'
+            ? '<p class="nullable-note">Jumat otomatis menggunakan Countdown Adhan, Durasi Adzan + Khutbah, dan Durasi Salat Jumat global. Kolom lainnya tetap boleh kosong.</p>'
             : ""
         }
       </div>
@@ -305,6 +304,8 @@ async function loadSources() {
 
   fillSystemSettings(settings);
   renderPrayerRules(rules);
+  $("prayerDraftRows").replaceChildren();
+  $("prayerDraftStatus").textContent="Data CMS dimuat. Periksa Jadwal kembali.";
 }
 
 function buildGlobalPayload() {
@@ -367,9 +368,11 @@ function buildGlobalPayload() {
   };
 }
 
-function buildPrayerPayload(row) {
+function buildPrayerPayload(row,settings=state.systemSettings) {
   const prefix = `rule_${row.prayer_code}_`;
 
+  const fridayAutomatic = row.prayer_code === "jumat" &&
+    $(`${prefix}enabled`).checked && settings?.jumat_prayer_end_mode === "duration";
   return {
     display_name: row.display_name,
     time_adjustment_minutes:
@@ -387,7 +390,7 @@ function buildPrayerPayload(row) {
       intValue(`${prefix}adhan_countdown_minutes`, 0, 30),
 
     adhan_pause_minutes:
-      intValue(`${prefix}adhan_pause_minutes`, 0, 60),
+      intValue(`${prefix}adhan_pause_minutes`, fridayAutomatic ? 1 : 0, 60),
 
     iqamah_countdown_minutes:
       intValue(
@@ -409,25 +412,30 @@ function buildPrayerPayload(row) {
   };
 }
 
+async function validateDraft(settings, rules) {
+  const { validatePilotPrayerConfig } = await import("../tv-player/assets/js/production-prayer-scheduler.mjs");
+  // Auto publication uses the pilot runtime contract.
+  validatePilotPrayerConfig({revision_id:"cms-draft",system_settings:settings,prayer_rules:rules}, new Date(), {requireFridayAutomatic:true});
+}
+
 async function saveGlobalSettings() {
   $("saveGlobalBtn").disabled = true;
   clearStatus();
 
   try {
     const payload = buildGlobalPayload();
+    await validateDraft(payload,state.prayerRules);
 
-    const { data, error } = await db
-      .from("tv_system_settings")
-      .update(payload)
-      .eq("id", 1)
-      .select()
-      .single();
-
-    if (error) throw error;
+    const result=await db.rpc("tv_admin_m2b33b2_prayer_global",{
+      p_expected_updated_at:state.systemSettings.updated_at,p_payload:payload
+    });
+    if(result.error)throw result.error;
+    if(result.data?.saved!==true||!result.data.queue)throw Error("Simpan belum terverifikasi. Refresh terlebih dahulu.");
+    const data=result.data.settings;
 
     fillSystemSettings(data);
     showStatus(
-      "Global Prayer Settings berhasil disimpan. Belum dipublish ke revision TV."
+      "Global Prayer Settings tersimpan. Pembaruan TV Pilot masuk antrean otomatis."
     );
   } catch (error) {
     console.error(error);
@@ -441,24 +449,20 @@ async function savePrayerRules() {
   $("savePrayerRulesBtn").disabled = true;
   clearStatus();
 
+  let writing = false;
   try {
     const updates = state.prayerRules.map((row) => ({
       prayerCode: row.prayer_code,
+      expectedUpdatedAt:row.updated_at,
       payload: buildPrayerPayload(row),
     }));
 
-    for (const item of updates) {
-      const { error } = await db
-        .from("tv_prayer_rules")
-        .update(item.payload)
-        .eq("prayer_code", item.prayerCode);
+    await validateDraft(state.systemSettings,updates.map(item=>({prayer_code:item.prayerCode,...item.payload})));
 
-      if (error) {
-        throw new Error(
-          `${item.prayerCode}: ${error.message || "update_failed"}`
-        );
-      }
-    }
+    writing = true;
+    const result=await db.rpc("tv_admin_m2b33b2_prayer_rules",{p_updates:updates});
+    if(result.error)throw result.error;
+    if(result.data?.saved!==true||!result.data.queue)throw Error("Simpan belum terverifikasi. Refresh terlebih dahulu.");
 
     const { data, error } = await db
       .from("tv_prayer_rules")
@@ -469,19 +473,19 @@ async function savePrayerRules() {
     renderPrayerRules(data || []);
 
     showStatus(
-      "Per-Prayer Rules berhasil disimpan. Belum dipublish ke revision TV."
+      "Per-Prayer Rules tersimpan. Pembaruan TV Pilot masuk antrean otomatis."
     );
   } catch (error) {
     console.error(error);
 
     try {
-      await loadSources();
+      if (writing) await loadSources();
     } catch (reloadError) {
       console.error(reloadError);
     }
 
     showStatus(
-      `${error?.message || "Gagal menyimpan Per-Prayer Rules."} Data telah dimuat ulang.`,
+      `${error?.message || "Gagal menyimpan Per-Prayer Rules."} ${writing ? "Data dimuat ulang." : "Belum ada perubahan database."}`,
       true
     );
   } finally {
@@ -489,10 +493,40 @@ async function savePrayerRules() {
   }
 }
 
+async function checkPrayerDraft() {
+  const button=$("checkPrayerDraftBtn"), status=$("prayerDraftStatus"), mount=$("prayerDraftRows");
+  button.disabled=true; mount.replaceChildren();
+  try {
+    const settings=buildGlobalPayload();
+    // The full unsaved form is inspected as one draft.
+    const rules=state.prayerRules.map(row=>({prayer_code:row.prayer_code,...buildPrayerPayload(row,settings)}));
+    const config={revision_id:"cms-draft",system_settings:settings,prayer_rules:rules};
+    const {validatePilotPrayerConfig}=await import("../tv-player/assets/js/production-prayer-scheduler.mjs");
+    const {calculatePrayerRows,formatHijriDate}=await import("../tv-player/assets/js/prayer-calculation.js");
+    const now=new Date();
+    validatePilotPrayerConfig(config,now);
+    const date=new Intl.DateTimeFormat("id-ID",{timeZone:settings.timezone,dateStyle:"full"}).format(now);
+    status.textContent="VALID · "+date+" · "+formatHijriDate(now,settings)+" · "+settings.timezone;
+    for(const [name,value] of calculatePrayerRows(config,now,null,{strict:true})){
+      const card=document.createElement("div");
+      card.className="prayer-draft-time";
+      const label=document.createElement("span"); label.textContent=name;
+      const time=document.createElement("strong");time.textContent=value;
+      card.append(label,time);mount.append(card);
+    }
+  } catch(error) { status.textContent="BELUM SIAP · "+error.message; }
+  finally {button.disabled=false;}
+}
 async function bootstrap() {
   await requireAdminSession();
   await loadSources();
 
+  $("checkPrayerDraftBtn").addEventListener("click",checkPrayerDraft);
+  // Results cannot be mistaken for the current draft after further edits.
+  document.querySelector(".prayer-settings-page").addEventListener("input",()=>{
+    $("prayerDraftRows").replaceChildren();
+    $("prayerDraftStatus").textContent="Form berubah. Periksa Jadwal kembali.";
+  });
   $("jumatPrayerEndMode").addEventListener(
     "change",
     updateJumatDurationState

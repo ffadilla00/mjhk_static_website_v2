@@ -1,6 +1,7 @@
 import { maySignPilotMedia } from "./pilot-media-entitlement.mjs";
 import { normalizeSupabaseSignedUrl } from "./signed-media-url.mjs";
-const VERSION = "0.1.2";
+import { processAutoPublication, AUTO_PILOT_CODE } from "./auto-publication.mjs";
+const VERSION = "0.1.5";
 const JSON_LIMIT = 32 * 1024;
 const PAIR_LIMIT = 16 * 1024;
 const SCREENSHOT_LIMIT = 5 * 1024 * 1024;
@@ -33,7 +34,7 @@ const CORS_ALLOW_HEADERS = "Content-Type, x-mjhk-device-code, authorization";
 const CORS_MAX_AGE = "86400";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const requestId = crypto.randomUUID();
     try {
       assertEnv(env);
@@ -85,6 +86,11 @@ export default {
           p_device_token: auth.deviceToken,
           p_telemetry: isObject(body) ? body : {},
         });
+        // Only after authenticated pilot heartbeat succeeds; never block its response.
+        if (auth.deviceCode === AUTO_PILOT_CODE && typeof ctx?.waitUntil === "function") {
+          ctx.waitUntil(processAutoPublication((name, payload) => rpc(env, name, payload))
+            .catch(() => console.warn("MJHK_AUTO_PUBLICATION_BACKGROUND_FAILED")));
+        }
         return json(data, 200, requestId, request);
       }
 
@@ -345,7 +351,7 @@ async function fetchPublishedContent(env, id) {
   const qs = new URLSearchParams({
     id: `eq.${id}`,
     status: "eq.published",
-    select: "id,storage_bucket,storage_path,storage_url",
+    select: "id,status,content_type,source_type,source_id,storage_bucket,storage_path,storage_url,metadata",
     limit: "1",
   });
 

@@ -47,9 +47,9 @@ grep -Fq 'assets/js/player.js' tv-player/index.html \
   && pass "production player entry unchanged" \
   || fail "production player entry changed"
 
-grep -Fq 'applyVisualConfig' tv-player/assets/js/preview-renderer.js \
-  && pass "preview reuses real applyVisualConfig" \
-  || fail "applyVisualConfig reuse missing"
+grep -Fq 'applyRuntimePresentationConfig' tv-player/assets/js/preview-renderer.js \
+  && pass "preview reuses real applyRuntimePresentationConfig" \
+  || fail "applyRuntimePresentationConfig reuse missing"
 
 if grep -En \
   'revision-sync|runtime-heartbeat|runtime-command|gateway-client|fetch\(|\.rpc\(' \
@@ -59,7 +59,7 @@ else
   pass "preview renderer is runtime/network isolated"
 fi
 
-grep -Fq 'mjhk-tv-theme-preview' admin/tv-theme-layout-parity.js \
+grep -Fq 'mjhk-tv-theme-preview' admin/tv-preview-source.mjs \
   && pass "CMS postMessage bridge present" \
   || fail "CMS postMessage bridge missing"
 
@@ -67,7 +67,7 @@ grep -Fq 'mjhk-tv-theme-preview-ready' tv-player/assets/js/preview-renderer.js \
   && pass "preview ready handshake present" \
   || fail "preview ready handshake missing"
 
-grep -Fq 'event.origin !== window.location.origin' admin/tv-theme-layout-parity.js \
+grep -Fq 'event.origin !== window.location.origin' admin/tv-preview-source.mjs \
   && pass "CMS message origin guard present" \
   || fail "CMS message origin guard missing"
 

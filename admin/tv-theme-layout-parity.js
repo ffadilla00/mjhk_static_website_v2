@@ -1,159 +1,81 @@
-(() => {
-  const $ = (id) => document.getElementById(id);
+import {createPreviewFrame,readPreviewSources,readDedicatedPreview,projectPreviewProfile,previewSeconds,setPreviewStateOptions} from "./tv-preview-source.mjs";
+import {getStateDefinition} from "../tv-player/assets/js/states.js";
 
-  const LOGICAL_WIDTH = 1920;
-  const LOGICAL_HEIGHT = 1080;
-
-  let frame = null;
-  let frameWrap = null;
-  let resizeObserver = null;
-
-  function readThemeValue(key, fallback) {
-    const input = $(`theme_${key}`);
-    const value = input?.value?.trim();
-    return /^#[0-9a-fA-F]{6}$/.test(value || "") ? value : fallback;
+const $=id=>document.getElementById(id);
+const db=window.mjhkSupabase;
+const frame=createPreviewFrame($("tvPreviewMount"));
+setPreviewStateOptions($("previewState"));
+let sources=null, home=null, assetUrl=null, assetState=null, assetGeneration=0, sourceGeneration=0, sourceError="", assetError="";
+function status() {
+  const text=sourceError||assetError;
+  $("previewStatus").textContent = text || (sources?"Preview lokal • sumber CMS":"Memuat sumber CMS...");
+}
+function buildPayload() {
+  const sourceProfile=window.mjhkThemePreviewProfile;
+  if(!sourceProfile || !sources)return null;
+  const profile=projectPreviewProfile(sourceProfile);
+  profile.prayer_panel_side=$("prayerPanelSide").value;
+  for(const [field,id] of Object.entries({header_show_clock:"headerShowClock",header_show_mosque:"headerShowMosque",
+    header_show_gregorian_date:"headerShowGregorianDate",header_show_hijri_date:"headerShowHijriDate"})) profile[field]=$(id).checked;
+  for(const [field,id,min,max] of [["default_slide_duration_seconds","slideDuration",1,300],["running_text_speed_px_per_second","runningSpeed",1,500]]) {
+    const n=Number($(id).value); if(Number.isFinite(n)&&n>=min&&n<=max) profile[field]=n;
   }
-
-  function buildPayload() {
-    return {
-      layout: {
-        prayerPanelPosition: $("prayerPanelSide")?.value || "left",
-      },
-      visibility: {
-        headerShowClock: Boolean($("headerShowClock")?.checked),
-        headerShowMosque: Boolean($("headerShowMosque")?.checked),
-        headerShowGregorianDate: Boolean($("headerShowGregorianDate")?.checked),
-        headerShowHijriDate: Boolean($("headerShowHijriDate")?.checked),
-      },
-      theme: {
-        headerBackground: readThemeValue("header_bg", "#123f31"),
-        headerText: readThemeValue("header_text", "#ffffff"),
-
-        runningBackground: readThemeValue("running_bg", "#0c2f24"),
-        runningText: readThemeValue("running_text", "#ffffff"),
-        runningLabelBackground: readThemeValue("running_label_bg", "#c5a764"),
-        runningLabelText: readThemeValue("running_label_text", "#0c2f24"),
-
-        prayerPanelBackground: readThemeValue("prayer_panel_bg", "#e7efe9"),
-        prayerRowBackground: readThemeValue("prayer_row_bg", "#ffffff"),
-        prayerTitleText: readThemeValue("prayer_title_text", "#13231c"),
-        prayerTimeText: readThemeValue("prayer_time_text", "#13231c"),
-
-        prayerHighlightBackground: readThemeValue("prayer_highlight_bg", "#14513f"),
-        prayerHighlightTitle: readThemeValue("prayer_highlight_title", "#ffffff"),
-        prayerHighlightTime: readThemeValue("prayer_highlight_time", "#ffffff"),
-
-        stageBackground: readThemeValue("canvas_bg", "#f6f0df"),
-        accent: readThemeValue("accent", "#c5a764"),
-      },
-    };
+  profile.theme={...profile.theme};
+  for(const input of document.querySelectorAll("#themeFields [data-theme-key]")) {
+    if(/^#[0-9a-f]{6}$/i.test(input.value.trim())) profile.theme[input.dataset.themeKey]=input.value.trim();
   }
-
-  function sendPreview() {
-    if (!frame?.contentWindow) return;
-
-    frame.contentWindow.postMessage(
-      {
-        type: "mjhk-tv-theme-preview",
-        payload: buildPayload(),
-      },
-      window.location.origin
-    );
-  }
-
-  function scaleFrame() {
-    if (!frame || !frameWrap) return;
-
-    const width = frameWrap.clientWidth;
-    if (!width) return;
-
-    const scale = width / LOGICAL_WIDTH;
-    frame.style.transform = `scale(${scale})`;
-  }
-
-  function installFrame() {
-    const mount = document.querySelector(".preview-panel .panel-body");
-    if (!mount) return;
-
-    mount.innerHTML = "";
-
-    frameWrap = document.createElement("div");
-    frameWrap.className = "tv-player-preview-viewport";
-
-    frame = document.createElement("iframe");
-    frame.className = "tv-player-preview-frame";
-    frame.title = "MJHK TV Player Live Preview";
-    frame.src = "../tv-player/preview.html";
-    frame.loading = "eager";
-    frame.setAttribute("scrolling", "no");
-
-    frame.style.width = `${LOGICAL_WIDTH}px`;
-    frame.style.height = `${LOGICAL_HEIGHT}px`;
-
-    frameWrap.appendChild(frame);
-    mount.appendChild(frameWrap);
-
-    frame.addEventListener("load", () => {
-      scaleFrame();
-      window.setTimeout(sendPreview, 0);
-    });
-
-    if ("ResizeObserver" in window) {
-      resizeObserver?.disconnect();
-      resizeObserver = new ResizeObserver(scaleFrame);
-      resizeObserver.observe(frameWrap);
-    } else {
-      window.addEventListener("resize", scaleFrame);
-    }
-
-    scaleFrame();
-  }
-
-  function bindDraftInputs() {
-    const selectors = [
-      "#prayerPanelSide",
-      "#headerShowClock",
-      "#headerShowMosque",
-      "#headerShowGregorianDate",
-      "#headerShowHijriDate",
-      "#themeFields input",
-    ].join(",");
-
-    document.addEventListener("input", (event) => {
-      if (event.target.matches(selectors)) sendPreview();
-    });
-
-    document.addEventListener("change", (event) => {
-      if (event.target.matches(selectors)) sendPreview();
-    });
-
-    const profileSelect = $("profileSelect");
-    if (profileSelect) {
-      profileSelect.addEventListener("change", () => {
-        window.setTimeout(sendPreview, 0);
-      });
-    }
-
-    const refreshBtn = $("refreshBtn");
-    if (refreshBtn) {
-      refreshBtn.addEventListener("click", () => {
-        window.setTimeout(sendPreview, 250);
-      });
-    }
-  }
-
-  window.addEventListener("message", (event) => {
-    if (event.origin !== window.location.origin) return;
-    if (event.source !== frame?.contentWindow) return;
-    if (event.data?.type !== "mjhk-tv-theme-preview-ready") return;
-
+  const size=Number($("runningFontSize").value);
+  if(Number.isInteger(size)&&size>=20&&size<=48) profile.theme.running_text_font_size_px=size;
+  const selectedHome=home?.profileId===profile.id?home:null;
+  if(selectedHome)profile.home_duration_seconds=selectedHome.duration;
+  const state=$("previewState").value;
+  return {config:{...sources,display_profile:profile},state,prayer:$("previewPrayer").value,
+    ramadan:$("previewRamadan").value,remaining:Math.max(0,Math.min(previewSeconds(state,$("previewPrayer").value,sources),Number($("previewRemaining").value)||0)),
+    homeUrl:selectedHome?.url||null,stateAssetUrl:assetState===state?assetUrl:null};
+}
+function sendPreview() {const payload=buildPayload();if(payload)frame.set(payload);}
+async function refreshAsset() {
+  const generation=++assetGeneration;
+  const state=$("previewState").value;
+  assetUrl=null;assetState=state;assetError="";sendPreview();
+  try {
+    const url=await readDedicatedPreview(db,state);
+    if(generation!==assetGeneration)return;
+    assetUrl=url?.url||null;
+    if(url?.draft)assetError="Gambar dedicated masih draft. Preview saja, belum eligible untuk revision.";
     sendPreview();
-  });
-
-  window.mjhkThemePreviewRefresh = sendPreview;
-
-  installFrame();
-  bindDraftInputs();
-
-  window.setTimeout(sendPreview, 300);
-})();
+  } catch {if(generation===assetGeneration)assetError="Media dedicated tidak dapat dimuat. Menampilkan template."; }
+  if(generation===assetGeneration)status();
+}
+function resetRemaining() {
+  const state=$("previewState").value;
+  const hasCountdown=Boolean(getStateDefinition(state).countdownLabel);
+  $("previewRemainingLabel").hidden=!hasCountdown;
+  const seconds=previewSeconds(state,$("previewPrayer").value,sources);
+  $("previewRemaining").max=String(seconds||1);
+  $("previewRemaining").min=seconds?"1":"0";
+  $("previewRemaining").value=String(seconds);
+}
+async function refreshSources() {
+  const generation=++sourceGeneration;
+  sourceError="";sources=null;status();
+  try {
+    const result=await readPreviewSources(db);
+    if(generation!==sourceGeneration)return;
+    sources=result;resetRemaining();sendPreview();await refreshAsset();
+  } catch {if(generation===sourceGeneration)sourceError="Sumber preview tidak dapat dimuat. Klik Refresh.";}
+  if(generation===sourceGeneration)status();
+}
+window.mjhkThemePreviewRefresh=sendPreview;
+window.addEventListener("mjhk:tv-home-preview",event=>{home=event.detail;sendPreview();});
+home=window.mjhkHomePreview||null;
+document.addEventListener("input",event=>{
+  if(event.target.matches("#themeFields input,#slideDuration,#runningSpeed,#runningFontSize,#previewRemaining"))sendPreview();
+});
+document.addEventListener("change",event=>{
+  if(event.target.matches("#prayerPanelSide,#headerShowClock,#headerShowMosque,#headerShowGregorianDate,#headerShowHijriDate,#previewRamadan,#themeFields input"))sendPreview();
+});
+$("previewState").addEventListener("change",()=>{resetRemaining();void refreshAsset();});
+$("previewPrayer").addEventListener("change",()=>{resetRemaining();sendPreview();});
+$("refreshBtn").addEventListener("click",()=>void refreshSources());
+void refreshSources();

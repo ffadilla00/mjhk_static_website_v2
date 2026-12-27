@@ -6,6 +6,7 @@
   <title>Dedicated Screens — MJHK TV CMS</title>
   <link rel="stylesheet" href="tv-admin.css">
   <link rel="stylesheet" href="tv-dedicated-screens.css">
+  <link rel="stylesheet" href="tv-preview-frame.css">
 </head>
 <body>
   <aside class="sidebar">
@@ -45,12 +46,12 @@
 <section class="info-card">
         <div>
           <strong>Source Editor</strong>
-          <p>Perubahan disimpan ke <code>tv_state_assets</code>. Belum publish ke revision TV sampai Phase 4F.</p>
+          <p>Perubahan disimpan ke <code>tv_state_assets</code>. Simpan mengantrekan revision pilot otomatis. Media lama dipertahankan.</p>
         </div>
         <div class="chip-row">
           <span class="chip">SOURCE CRUD</span>
           <span class="chip">STATE-SAFE</span>
-          <span class="chip">NO PUBLISH</span>
+          <span class="chip">AUTO QUEUE · PILOT</span>
         </div>
       </section>
 
@@ -90,7 +91,7 @@
           <div class="eyebrow">DEDICATED SCREEN EDITOR</div>
           <h2 id="dialogTitle">Edit Screen</h2>
         </div>
-        <button class="icon-btn" value="cancel" aria-label="Tutup">×</button>
+        <button class="icon-btn" type="button" data-close-editor aria-label="Tutup">×</button>
       </div>
 
       <input type="hidden" id="editStateCode">
@@ -128,6 +129,12 @@
         <span>Aktifkan source screen ini</span>
       </label>
 
+      <section class="dedicated-live-preview">
+        <strong>Live Preview TV 16:9</strong>
+        <p id="dedicatedLiveStatus" role="status">Memuat sumber CMS...</p>
+        <div id="dedicatedLiveMount"></div>
+        <small>Simulasi dengan profil default, tanpa publish atau alarm.</small>
+      </section>
       <label class="field">
         <span>Catatan Internal</span>
         <textarea id="editNotes" rows="4" maxlength="500"></textarea>
@@ -136,7 +143,7 @@
       <div class="dialog-note" id="specialRule"></div>
 
       <div class="dialog-actions">
-        <button class="btn" value="cancel">Batal</button>
+        <button class="btn" type="button" data-close-editor>Batal</button>
         <button class="btn primary" id="saveBtn" type="submit">Simpan Source</button>
       </div>
     </form>

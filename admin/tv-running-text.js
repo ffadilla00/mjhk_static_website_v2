@@ -280,32 +280,16 @@ async function saveEditor(event) {
   button.textContent = "Menyimpan...";
 
   try {
-    const result = state.editing
-      ? await db
-          .from("tv_running_text")
-          .update(payload)
-          .eq("id", state.editing.id)
-          .select("id")
-          .single()
-      : await db
-          .from("tv_running_text")
-          .insert(payload)
-          .select("id")
-          .single();
-
-    if (result.error) throw result.error;
-
+    const { data, error } = await db.rpc("tv_admin_m2b33b2_running_text",{
+      p_id:state.editing?.id||null,p_expected_updated_at:state.editing?.updated_at||null,
+      p_action:"save",p_payload:payload
+    });
+    if(error)throw error;
+    if(data?.saved!==true||!data.queue)throw Error("Simpan belum terverifikasi. Refresh sebelum mencoba kembali.");
     $("#editorDialog").close();
-    showStatus(
-      state.editing
-        ? "Running text berhasil diperbarui."
-        : "Running text berhasil dibuat.",
-      "success",
-      2600
-    );
-
     state.editing = null;
     await loadItems();
+    showStatus("Tersimpan. Pembaruan TV Pilot masuk antrean otomatis.", "success", 5000);
   } catch (error) {
     console.error("MJHK TV running text save failed", safeErrorCode(error));
     showFormError(safeMessage(error));
@@ -382,21 +366,20 @@ async function confirmDelete() {
   button.textContent = "Menghapus...";
 
   try {
-    const { error } = await db
-      .from("tv_running_text")
-      .delete()
-      .eq("id", state.deleting.id);
-
-    if (error) throw error;
+    const {data,error}=await db.rpc("tv_admin_m2b33b2_running_text",{
+      p_id:state.deleting.id,p_expected_updated_at:state.deleting.updated_at,p_action:"delete",p_payload:null
+    });
+    if(error)throw error;
+    if(data?.saved!==true||!data.queue)throw Error("Hapus belum terverifikasi. Refresh sebelum mencoba kembali.");
 
     $("#deleteDialog").close();
     $("#editorDialog").close();
 
-    showStatus("Running text berhasil dihapus.", "success", 2600);
 
     state.editing = null;
     state.deleting = null;
     await loadItems();
+    showStatus("Running text dihapus. Pembaruan TV Pilot masuk antrean otomatis.", "success", 5000);
   } catch (error) {
     console.error("MJHK TV running text delete failed", safeErrorCode(error));
     $("#deleteDialog").close();

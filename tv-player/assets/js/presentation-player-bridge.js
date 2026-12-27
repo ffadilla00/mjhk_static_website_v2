@@ -8,12 +8,13 @@ import { PresentationBinder } from "./presentation-binding.js";
 
 const BRIDGE_VERSION = "3B.2E-C-v1";
 
-export function createPresentationPlayerBridge() {
+export function createPresentationPlayerBridge({validateCandidate=null}={}) {
   const refs = resolvePlayerRefs();
 
   let binder = null;
   let currentTypedConfig = null;
   let pendingState = "NORMAL";
+  let pendingOptions = {};
   let binderStarted = false;
 
   const initialRunningText = {
@@ -35,6 +36,7 @@ export function createPresentationPlayerBridge() {
       const typed = adaptPresentationConfig(runtime);
 
       applyPresentationConfig(typed);
+      commitScheduleConfig(typed.revision_id);
 
       return true;
     } catch (error) {
@@ -43,14 +45,15 @@ export function createPresentationPlayerBridge() {
     }
   }
 
-  function applyPresentationConfig(typedConfig) {
+  function applyPresentationConfig(typedConfig, { candidate=false }={}) {
+    if (candidate) validateCandidate?.(typedConfig);
     const previous = currentTypedConfig;
 
     try {
       const activeBinder = ensureBinder();
 
       activeBinder.setConfig(typedConfig);
-      activeBinder.setPresentationState(pendingState);
+      activeBinder.setPresentationState(pendingState,pendingOptions);
 
       if (!binderStarted) {
         activeBinder.start();
@@ -72,7 +75,7 @@ export function createPresentationPlayerBridge() {
       if (previous && binder) {
         try {
           binder.setConfig(previous);
-          binder.setPresentationState(pendingState);
+          binder.setPresentationState(pendingState,pendingOptions);
           currentTypedConfig = previous;
           markReady(previous);
         } catch {
@@ -86,6 +89,17 @@ export function createPresentationPlayerBridge() {
 
       throw error;
     }
+  }
+
+  // Operational scheduler must consume LKG only, never an unpromoted candidate.
+  function commitScheduleConfig(revisionId) {
+    if (currentTypedConfig?.revision_id !== revisionId) return false;
+    if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("mjhk:tv-schedule-committed", {
+        detail: Object.freeze({ config: currentTypedConfig }),
+      }));
+    }
+    return true;
   }
 
   function clearPresentationConfig() {
@@ -107,18 +121,24 @@ export function createPresentationPlayerBridge() {
     delete refs.tvStage.dataset.presentationContentId;
     delete refs.tvStage.dataset.presentationContentType;
 
+    refs.tvStage.dataset.presentationHomeActive = "false";
+    delete refs.tvStage.dataset.presentationRunningText;
     refs.tvStage.dataset.presentationFullscreen = "false";
     refs.tvStage.dataset.presentationContentActive = "false";
     refs.tvStage.dataset.presentationBridge = "no-lkg";
+    if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("mjhk:tv-schedule-committed", { detail: {config:null} }));
+    }
   }
 
-  function setPresentationState(state) {
+  function setPresentationState(state, options={}) {
     pendingState = state;
+    pendingOptions = options;
 
     if (!binder) return;
 
     try {
-      binder.setPresentationState(state);
+      binder.setPresentationState(state,options);
     } catch (error) {
       markBridgeError(refs.tvStage, error);
     }
@@ -183,8 +203,10 @@ export function createPresentationPlayerBridge() {
     initialize,
     applyPresentationConfig,
     clearPresentationConfig,
+    commitScheduleConfig,
     setPresentationState,
     refresh,
+    refreshTicker: () => binder?.refreshTicker(),
     getSafeMeta,
   });
 }

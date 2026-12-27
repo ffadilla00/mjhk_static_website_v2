@@ -57,8 +57,7 @@
       <div>
         <h2>Draft Content Library</h2>
         <p>
-          Konten di halaman ini hanya disimpan ke <code>tv_content</code>.
-          Belum ada perubahan ke revision aktif sampai Phase 4F Publish &amp; Revision.
+          Simpan Draft untuk persiapan. Simpan &amp; Tayang Pilot menyimpan konten, mengaktifkan playlist, dan mengantrekan revision otomatis.
         </p>
       </div>
       <div class="pill-row">
@@ -103,9 +102,9 @@
     <section class="panel website-bridge-panel" id="websiteBridgePanel" aria-labelledby="websiteBridgeTitle">
       <div class="panel-head website-bridge-head">
         <div>
-          <p class="eyebrow">Phase 4F-C1B · Website → TV</p>
+          <p class="eyebrow">M2-B3.3B.2 · Website → TV</p>
           <h2 id="websiteBridgeTitle">Kandidat Otomatis dari Website</h2>
-          <p>Agenda publish mendatang dan laporan pekanan terbaru. Impor otomatis ke draft TV, review durasi dan urutan, lalu setujui atau kecualikan. Tidak perlu upload manual.</p>
+          <p>Agenda publish mendatang dan laporan pekanan terbaru. Review durasi dan urutan, lalu Setujui &amp; Simpan. Salinan poster dan antrean dibuat otomatis.</p>
         </div>
         <button id="websiteBridgeRefresh" class="btn light" type="button">Refresh Kandidat</button>
       </div>
@@ -120,13 +119,13 @@
           <div class="website-section-head"><h3>Laporan Keuangan Pekanan Terbaru</h3><span class="website-muted">Halaman 1 dan 2</span></div>
           <div id="websiteFinanceGrid" aria-live="polite"></div>
         </div>
-        <p class="website-boundary"><strong>Batas keamanan C1B:</strong> impor membuat <code>tv_content</code> berstatus draft dan <code>tv_playlist_items</code> NONAKTIF, scope selected hanya E2E TV A. Setujui tidak mengaktifkan playlist. Tidak membuat revision atau mengubah TV MASJID. Aktivasi menunggu pengujian filter perangkat pada Player (C1C).</p>
+        <p class="website-boundary"><strong>Batas pilot:</strong> agenda per kegiatan dan laporan keuangan dua halaman masuk antrean setelah approval. TV MASJID tidak berubah.</p>
       </div>
     </section>
 
     <footer class="footer-note">
       <strong>Boundary 4C-A:</strong>
-      CRUD hanya untuk draft slideshow. Upload Storage, Running Text, dan Publish Revision belum diaktifkan.
+      Konten published dikunci untuk menjaga media revision. Perubahan playlist pilot mengantre secara otomatis.
     </footer>
   </main>
 
@@ -232,13 +231,15 @@
         </label>
       </div>
 
+      <label class="field">Urutan tayang pilot (untuk Simpan &amp; Tayang)<input id="manualOrderInput" type="number" min="1" max="9999" value="300"></label>
       <div id="formError" class="form-error hidden"></div>
 
       <div class="dialog-actions">
         <button type="button" class="btn danger-outline hidden" id="deleteBtn">Hapus</button>
         <div class="action-spacer"></div>
         <button type="button" class="btn light" id="cancelBtn">Batal</button>
-        <button type="submit" class="btn primary" id="saveBtn">Simpan Draft</button>
+        <button type="submit" class="btn light" id="saveBtn">Simpan Draft</button>
+        <button type="submit" class="btn primary" id="saveAndActivateBtn">Simpan &amp; Tayang Pilot</button>
       </div>
     </form>
   </dialog>

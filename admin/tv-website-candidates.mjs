@@ -1,6 +1,6 @@
 // Phase 4F-C1B: C1A candidates + guarded draft staging, review, exclusion. No active playlist or publish.
 import { jakartaDateKey, selectAgendaCandidates, selectLatestWeeklyFinance } from './tv-website-candidates-core.mjs';
-import { createWebsiteBridgeStage } from './tv-website-bridge-stage.mjs';
+import { createWebsiteApproval } from './tv-website-bridge-approval.mjs';
 
 const root = document.querySelector('#websiteBridgePanel');
 const db = window.mjhkSupabase;
@@ -9,7 +9,7 @@ const MAX_SHOWN = 4;
 let allAgenda = [];
 let showAll = false;
 let loading = false;
-const stage = createWebsiteBridgeStage({db,root,onChanged:refreshCandidates,announce:banner});
+const stage = createWebsiteApproval({db,root,onChanged:refreshCandidates,announce:banner});
 
 function create(tag, className, text) {
   const el = document.createElement(tag);
@@ -66,8 +66,8 @@ function agendaCard(item) {
   if (item.subtitle) body.append(create('p', 'website-muted', item.subtitle));
   if (item.speaker) body.append(create('p', 'website-muted', `Penceramah: ${item.speaker}`));
   if (item.location) body.append(create('p', 'website-muted', item.location));
-  stage.appendControls(body,item,1);
-  body.append(create('p', 'website-footnote', 'Sumber: kajian · persetujuan C1B tidak mengaktifkan playlist.'));
+  stage.appendControls(body,item);
+  body.append(create('p', 'website-footnote', 'Sumber: kajian · approval mengantrekan pembaruan TV Pilot.'));
   article.append(body);
   return article;
 }
@@ -100,12 +100,13 @@ function renderFinance(item) {
     div.append(create('span', 'website-source-badge', `HALAMAN ${index+1}`));
     if (rawUrl) {
       div.append(assetCard(validImageUrl(rawUrl,'laporan-keuangan'),`keuangan halaman ${index+1}`,`Poster keuangan halaman ${index+1}`));
-      stage.appendControls(div,item,index+1);
     }
     else div.append(create('p','website-muted', index === 0 ? 'Halaman pertama belum tersedia.' : 'Halaman kedua tidak tersedia. Laporan legacy mungkin hanya satu halaman.'));
     pages.append(div);
   });
-  card.append(pages,create('p','website-footnote','Sumber: keuangan · staging dan approval tidak mengaktifkan playlist TV.'));
+  card.append(pages);
+  stage.appendControls(card,item);
+  card.append(create('p','website-footnote','Sumber: keuangan · dua halaman disetujui dan disimpan sebagai satu transaksi.'));
   target.append(card);
 }
 function banner(message, error=false) {
@@ -136,11 +137,12 @@ async function refreshCandidates() {
     ]);
     if (agenda.error || finance.error) throw agenda.error || finance.error;
     allAgenda = selectAgendaCandidates(agenda.data, date);
-    await stage.refreshStaged();
+    const latestFinance=selectLatestWeeklyFinance(finance.data,date);
+    await stage.refreshStaged([...allAgenda,...(latestFinance?[latestFinance]:[])]);
     showAll = false;
     renderAgenda();
-    renderFinance(selectLatestWeeklyFinance(finance.data,date));
-    banner(`Kandidat diperbarui ${formatDate(date)} (WIB). Siapkan draft, review, dan setujui. Semua playlist C1B tetap NONAKTIF.`);
+    renderFinance(latestFinance);
+    banner(`Kandidat diperbarui ${formatDate(date)} (WIB). Review poster, lalu Setujui & Simpan untuk TV Pilot.`);
   } catch (error) {
     banner(`Tidak bisa membaca kandidat website: ${String(error?.message || 'unknown_error').slice(0,180)}`,true);
   } finally {

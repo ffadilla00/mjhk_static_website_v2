@@ -79,6 +79,6 @@ assert.ok(minutes[2] >= 11*60 && minutes[2] <= 13*60, `Dzuhur implausible: ${row
 assert.ok(minutes[3] > minutes[2] && minutes[3] < minutes[4], `Ashar implausible: ${rows[3][1]}`);
 assert.ok(minutes[5] >= 18*60 && minutes[5] <= 21*60, `Isya implausible: ${rows[5][1]}`);
 const ramadan = calculatePrayerRows({system_settings:{...runtime.system_settings,ramadan_mode:'on'}},date);
-assert.equal(ramadan[1][0],'Imsak');
+assert.deepEqual(ramadan.map(row=>row[0]),['Imsak','Subuh','Syuruq','Dzuhur','Ashar','Maghrib','Isya']);
 console.log('[PASS] Prayer calculation has plausible chronological Jakarta times and Ramadan row');
 console.log('SUMMARY TEST PASS=3 FAIL=0 RESULT=CLEAN');

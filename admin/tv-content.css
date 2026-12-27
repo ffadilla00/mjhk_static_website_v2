@@ -211,3 +211,9 @@
 .website-stage-btn{font-size:11px;padding:8px 10px;min-height:35px}
 .website-stage-btn:disabled{opacity:.5;cursor:not-allowed}
 .website-finance-page .website-bridge-controls{margin-top:12px}
+
+.manual-pilot-controls {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:10px;border-top:1px solid #dce5df}
+.manual-pilot-controls label {display:flex;align-items:center;gap:6px;font-size:12px}
+.manual-pilot-controls input {width:80px;padding:6px;border:1px solid #b9c8bf;border-radius:6px}
+.manual-pilot-controls button {padding:7px 10px}
+.manual-pilot-controls small {width:100%;color:#285640}

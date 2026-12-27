@@ -19,6 +19,20 @@ const make =()=>({
   publishedContent:{id:CID,storage_bucket:'tv-content',storage_path:'cms-slideshow/unique.jpg',storage_url:null},
   requestedContentId:CID
 });
+const dedicated = () => {
+  const a=make();
+  const snapshot=a.desiredRevision.snapshot;
+  snapshot.target_device_code=PILOT_MEDIA_DEVICE_CODE;
+  snapshot.target_device_id=DID;
+  snapshot.content[0]={...snapshot.content[0],source_type:'dedicated_screen',source_id:'ADHAN_PAUSE',
+    metadata:{role:'dedicated_screen',state_code:'ADHAN_PAUSE'}};
+  snapshot.playlist_items=[];
+  snapshot.playlist_item_devices=[];
+  snapshot.state_assets=[{content_id:CID,state_code:'ADHAN_PAUSE',enabled:true}];
+  Object.assign(a.publishedContent,{status:'published',content_type:'image',
+    source_type:'dedicated_screen',source_id:'ADHAN_PAUSE'});
+  return a;
+};
 const tests=[];
 function test(name,fn){tests.push([name,fn]);}
 test('pilot with exact desired revision and exclusive relation allowed',()=>assert.equal(maySignPilotMedia(make()),true));
@@ -38,6 +52,21 @@ test('foreign storage bucket denied',()=>{const a=make();a.publishedContent.stor
 test('external public url denied',()=>{const a=make();a.publishedContent.storage_url='https://example.com/x.jpg';assert.equal(maySignPilotMedia(a),false)});
 test('unexpected duplicate content denied',()=>{const a=make();a.desiredRevision.snapshot.content.push(a.desiredRevision.snapshot.content[0]);assert.equal(maySignPilotMedia(a),false)});
 test('unexpected duplicate playlist denied',()=>{const a=make();a.desiredRevision.snapshot.playlist_items.push(a.desiredRevision.snapshot.playlist_items[0]);assert.equal(maySignPilotMedia(a),false)});
+test('dedicated screen allowed without any playlist when explicitly enabled in assigned pilot snapshot',()=>assert.equal(maySignPilotMedia(dedicated()),true));
+for (const [label,mutate] of [
+ ['disabled asset',a=>a.desiredRevision.snapshot.state_assets[0].enabled=false],
+ ['unreferenced asset',a=>a.desiredRevision.snapshot.state_assets=[]],
+ ['wrong state',a=>a.desiredRevision.snapshot.state_assets[0].state_code='SALAT'],
+ ['wrong source type',a=>a.publishedContent.source_type='agenda'],
+ ['wrong live state',a=>a.publishedContent.source_id='SALAT'],
+ ['draft live content',a=>a.publishedContent.status='draft'],
+ ['nonimage live content',a=>a.publishedContent.content_type='video'],
+ ['mismatched revision target',a=>a.desiredRevision.snapshot.target_device_id=OTHER],
+ ['other device',a=>a.authenticatedBootstrap.device_id=OTHER],
+ ['other revision',a=>a.authenticatedBootstrap.desired_revision_id=OTHER],
+ ['global revision',a=>a.desiredRevision.change_summary.is_global_publication=true],
+ ['duplicate state',a=>a.desiredRevision.snapshot.state_assets.push({...a.desiredRevision.snapshot.state_assets[0]})],
+]) test('dedicated screen denies '+label,()=>{const a=dedicated();mutate(a);assert.equal(maySignPilotMedia(a),false)});
 const env={SUPABASE_URL:'https://unit-test.supabase.co', SUPABASE_SERVICE_ROLE_KEY:'sb_secret_'+ 'x'.repeat(40)};
 let signCount=0, lookupCount=0;
 let scene=make();
@@ -57,6 +86,8 @@ test('Worker denies inactive playlist before signing',async()=>{scene=make();sce
 test('Worker denies multi-device relation before signing',async()=>{scene=make();scene.desiredRevision.snapshot.playlist_item_devices.push({playlist_item_id:PID,device_id:OTHER});signCount=0;const r=await request();assert.equal(r.status,403);assert.equal(signCount,0)});
 test('Worker keeps draft unpublished media unavailable',async()=>{scene=make();signCount=0;const save=globalThis.fetch;globalThis.fetch=async(url,opts)=>{if(new URL(url).pathname.endsWith('/rest/v1/tv_content'))return Response.json([]);return save(url,opts)};try{const r=await request();assert.equal(r.status,404);assert.equal(signCount,0)}finally{globalThis.fetch=save}});
 test('Worker requires device token',async()=>{scene=make();const req=new Request(`https://gateway.example/v1/device/media/${CID}`,{headers:{'x-mjhk-device-code':PILOT_MEDIA_DEVICE_CODE}});const r=await worker.fetch(req,env);assert.equal(r.status,401)});
+test('Worker signs dedicated screen from exact pilot snapshot',async()=>{scene=dedicated();signCount=0;const r=await request();assert.equal(r.status,200);assert.equal(signCount,1)});
+test('Worker denies a dedicated screen missing from state_assets',async()=>{scene=dedicated();scene.desiredRevision.snapshot.state_assets=[];signCount=0;const r=await request();assert.equal(r.status,403);assert.equal(signCount,0)});
 let pass=0,fail=0;
 try {for(const [name,fn] of tests){try {await fn();pass++;console.log(`[PASS] ${name}`)}catch(e){fail++;console.error(`[FAIL] ${name}: ${e.stack}`)}}}finally{globalThis.fetch=realFetch}
 console.log(`SUMMARY TEST PASS=${pass} FAIL=${fail} RESULT=${fail?'REVIEW':'CLEAN'}`);

@@ -1,139 +1,67 @@
-import { VISUAL_CONFIG } from "./visual-config.js";
-import { applyVisualConfig } from "./ui.js";
+// CMS-only preview: same UI, clock, presentation binder and state policies as production.
+// No player.js, device session, gateway resolver, revision store, scheduler execution or audio.
+import {applyRuntimePresentationConfig,renderState,updateClock,renderPrayerRows,scaleStage} from "./ui.js";
+import {PresentationBinder} from "./presentation-binding.js";
+import {resolveRamadanMode} from "./prayer-calculation.js";
+import {countdownPresentation} from "./prayer-settings-contract.mjs";
+import {getStateDefinition} from "./states.js";
+import {PRESENTATION_STATES} from "./presentation-scheduler.js";
 
-const $ = (selector) => document.querySelector(selector);
-
-const refs = {
-  tvStage: $("#tvStage"),
-  tvBody: $("#tvBody"),
-  prayerPanel: $("#prayerPanel"),
-  prayerRows: $("#prayerRows"),
-  prayerPositionSelect: $("#prayerPositionSelect"),
-  mosqueLogo: $("#mosqueLogo"),
-  mosqueLogoFallback: $("#mosqueLogoFallback"),
-  mosqueName: $("#mosqueName"),
-  mosqueAddress: $("#mosqueAddress"),
-  clockTime: $("#clockTime"),
-  clockDate: $("#clockDate"),
-  hijriDate: $("#hijriDate"),
-  devPanel: $("#devPanel"),
-};
-
-document.documentElement.dataset.playerMode = "preview";
-
-if (refs.devPanel) {
-  refs.devPanel.hidden = true;
-  refs.devPanel.style.display = "none";
+const $=id=>document.getElementById(id);
+document.documentElement.dataset.playerMode="production";
+const refs=Object.fromEntries(["tvStage","tvBody","prayerPanel","prayerRows","prayerPositionSelect","mosqueLogo","mosqueLogoFallback",
+  "mosqueName","mosqueAddress","clockTime","clockDate","hijriDate","currentStateCode","remainingSeconds","stateOverlay",
+  "stateBadge","stateTitle","stateMessage","countdownBox","countdownLabel","countdownValue","ramadanToggle"].map(id=>[id,$(id)]));
+const stage=refs.tvStage;
+const mount=document.createElement("div");mount.id="presentationMount";mount.className="presentation-mount";
+$("normalContent").append(mount);
+let payload=null,config=null,homeUrl=null;
+const binder=new PresentationBinder({root:stage,stage:mount,runningText:$("runningText"),emptyBehavior:"preserve",
+  mediaResolver:{clear(){},async resolve(id){if(id==="preview-home"&&homeUrl)return homeUrl;throw new Error("Preview media unavailable");}}});
+function localImageUrl(value) {
+  if(!value || typeof value!=="string")return null;
+  try {const u=new URL(value);return ["https:","http:","blob:"].includes(u.protocol)?u.href:null;}catch{return null;}
 }
-
-function renderStaticPrayerRows() {
-  if (!refs.prayerRows) return;
-
-  const rows = [
-    ["Subuh", "04:33", false],
-    ["Syuruq", "05:44", false],
-    ["Dzuhur", "11:52", false],
-    ["Ashar", "15:05", false],
-    ["Maghrib", "17:54", true],
-    ["Isya", "19:02", false],
-  ];
-
-  refs.prayerRows.innerHTML = "";
-
-  for (const [name, time, isNext] of rows) {
-    const row = document.createElement("div");
-    row.className = `prayer-row${isNext ? " is-next" : ""}`;
-
-    const nameEl = document.createElement("span");
-    nameEl.className = "prayer-name";
-    nameEl.textContent = name;
-
-    const timeEl = document.createElement("strong");
-    timeEl.className = "prayer-time";
-    timeEl.textContent = time;
-
-    row.append(nameEl, timeEl);
-    refs.prayerRows.appendChild(row);
-  }
+function renderClock() {
+  if(!config||!payload)return;
+  const now=new Date(),settings=config.system_settings;
+  updateClock(refs.clockTime,refs.clockDate,refs.hijriDate,now,settings);
+  let ramadan=false;
+  try {ramadan=resolveRamadanMode(settings,now,payload.ramadan==="on"?true:payload.ramadan==="off"?false:null);}catch{}
+  renderPrayerRows(refs.prayerRows,ramadan,now,config);
+  binder.refreshTicker();
 }
-
-function renderPreviewClock() {
-  if (refs.clockTime) refs.clockTime.textContent = "17.05";
-  if (refs.clockDate) refs.clockDate.textContent = "Rabu, 23 September 2026";
-  if (refs.hijriDate) refs.hijriDate.textContent = "Tanggal Hijriah • Preview";
+function applyDraft(data) {
+  if(!data?.config?.display_profile||!data.config.system_settings||!Array.isArray(data.config.prayer_rules)||!Array.isArray(data.config.running_text))return;
+  const state=PRESENTATION_STATES.includes(data.state)?data.state:"NORMAL";
+  homeUrl=localImageUrl(data.homeUrl);
+  payload=data;
+  const demo=data.state==="DEMO_SLIDESHOW";
+  const duration=Number(data.config.display_profile.default_slide_duration_seconds);
+  const sample=Object.freeze({id:"preview-demo",type:"text",duration_seconds:Number.isFinite(duration)&&duration>=1&&duration<=300?duration:10,
+    fullscreen:false,always_show:true,payload:{heading:"Contoh Slideshow",body:"Simulasi durasi slideshow dan tampilan TV. Konten ini tidak dipublikasikan."}});
+  config=Object.freeze({...data.config,revision_id:"cms-preview",playlist_items:demo?[sample]:[],home_content_id:homeUrl?"preview-home":null});
+  const remaining=Math.max(0,Math.min(3600,Math.floor(Number(data.remaining)||0)));
+  const settings=config.system_settings;
+  let ramadan=false,presentation="dedicated";
+  try {
+    ramadan=resolveRamadanMode(settings,new Date(),data.ramadan==="on"?true:data.ramadan==="off"?false:null);
+    presentation=countdownPresentation(state,remaining,settings);
+  }catch{}
+  applyRuntimePresentationConfig(refs,config);
+  binder.stop();
+  binder.setConfig(config);
+  binder.setPresentationState(state,{countdownTicker:["countdown","urgent"].includes(presentation)});
+  renderState({state,definition:getStateDefinition(state),remainingSeconds:remaining,ramadanMode:ramadan},refs,
+    {runtime:config,schedule:{prayer:data.prayer,presentation},previewAssetUrl:localImageUrl(data.stateAssetUrl)});
+  $("scheduleWarning").hidden=!(state==="PRE_ADHAN"&&data.prayer==="maghrib"&&remaining>0&&remaining<=Number(settings.forbidden_before_maghrib_minutes)*60);
+  if(demo)binder.start();
+  renderClock();
 }
-
-function setParentVisible(node, visible) {
-  if (!node) return;
-  const target = node.parentElement || node;
-  target.style.display = visible ? "" : "none";
-}
-
-function applyVisibility(visibility = {}) {
-  const showClock = visibility.headerShowClock !== false;
-  const showMosque = visibility.headerShowMosque !== false;
-  const showGregorian = visibility.headerShowGregorianDate !== false;
-  const showHijri = visibility.headerShowHijriDate !== false;
-
-  setParentVisible(refs.clockTime, showClock);
-
-  if (refs.clockDate) {
-    refs.clockDate.style.display = showClock && showGregorian ? "" : "none";
-  }
-
-  setParentVisible(refs.mosqueName, showMosque);
-
-  if (refs.hijriDate) {
-    refs.hijriDate.style.display = showHijri ? "" : "none";
-  }
-}
-
-function normalizePreviewConfig(payload = {}) {
-  return {
-    identity: {
-      ...VISUAL_CONFIG.identity,
-    },
-    layout: {
-      ...VISUAL_CONFIG.layout,
-      ...(payload.layout || {}),
-    },
-    theme: {
-      ...VISUAL_CONFIG.theme,
-      ...(payload.theme || {}),
-    },
-  };
-}
-
-function applyDraft(payload = {}) {
-  const visualConfig = normalizePreviewConfig(payload);
-  applyVisualConfig(refs, visualConfig);
-  applyVisibility(payload.visibility || {});
-}
-
-window.addEventListener("message", (event) => {
-  if (event.origin !== window.location.origin) return;
-  if (event.source !== window.parent) return;
-
-  const data = event.data;
-  if (!data || data.type !== "mjhk-tv-theme-preview") return;
-
-  applyDraft(data.payload || {});
+window.addEventListener("message",event=>{
+  if(window.parent===window || event.origin !== window.location.origin || event.source!==window.parent)return;
+  if(event.data?.type==="mjhk-tv-theme-preview")applyDraft(event.data.payload);
 });
-
-renderStaticPrayerRows();
-renderPreviewClock();
-applyDraft({
-  layout: VISUAL_CONFIG.layout,
-  theme: VISUAL_CONFIG.theme,
-  visibility: {
-    headerShowClock: true,
-    headerShowMosque: true,
-    headerShowGregorianDate: true,
-    headerShowHijriDate: true,
-  },
-});
-
-window.parent.postMessage(
-  { type: "mjhk-tv-theme-preview-ready" },
-  window.location.origin
-);
+scaleStage(stage);window.addEventListener("resize",()=>scaleStage(stage));
+setInterval(renderClock,1000);
+if(window.parent!==window)window.parent.postMessage({type:"mjhk-tv-theme-preview-ready"},window.location.origin);

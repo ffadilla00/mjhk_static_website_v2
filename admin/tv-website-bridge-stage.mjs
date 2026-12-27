@@ -1,5 +1,5 @@
 // Phase 4F-C1B: website JPG -> private TV Storage -> staged DRAFT + INACTIVE pilot playlist.
-// No active playlist, no publish, no player sync. All writes go via admin-guarded RPC.
+// Explicit agenda activation uses a separate pilot-only RPC; no revision publish or sync here.
 import {
   PILOT_CODE, TV_BUCKET, MAX_BYTES, websiteSourceKey,
   sourceDetails, safePublicAsset, imageMagic, newImmutablePath,
@@ -115,6 +115,24 @@ export function createWebsiteBridgeStage({db,root, onChanged, announce}) {
        data.target_device_code!==PILOT_CODE)throw new Error('Respons review tidak memenuhi batas keamanan C1B.');
     notify(`Review ${details.key}: ${options.decision.toUpperCase()}. Playlist tetap NONAKTIF.`);
   }
+  async function activateAgenda(details) {
+    const row=staged.get(details.key);
+    const item=row && playlists.get(row.id);
+    if (details.kind!=='agenda' || !isCurrentCopy(row,details) || reviewState(row)!=='approved' ||
+        item?.active!==false || item.device_scope!=='selected') {
+      throw new Error('Agenda belum memenuhi syarat aktivasi pilot.');
+    }
+    if (!window.confirm('Aktifkan agenda ini hanya untuk MJHK E2E TV A? Revision belum dipublish.')) return;
+    const {data,error}=await db.rpc('tv_admin_bridge_pilot_activate_agenda',{
+      p_content_id:row.id,p_confirmation:'ACTIVATE MJHK E2E TV A AGENDA',
+    });
+    if(error) throw error;
+    if(data?.activated!==true || data.content_id!==row.id ||
+       data.target_device_code!==PILOT_CODE || data.playlist_active!==true) {
+      throw new Error('Respons aktivasi pilot tidak valid. Refresh dan periksa status.');
+    }
+    notify('Agenda aktif untuk TV Pilot. Jalankan Preflight dan Publish Pilot untuk membuat revision.');
+  }
   function appendControls(parent,candidate,page=1) {
     const details=sourceDetails(candidate,page);
     const row=staged.get(details.key);
@@ -125,7 +143,11 @@ export function createWebsiteBridgeStage({db,root, onChanged, announce}) {
       parent.append(list);return;
     }
     if(row.status!=='draft') {
-      list.append(text('span','Konten sudah non-draft. C1B tidak akan mengubahnya.','website-bridge-warning'));
+      const publishedItem=playlists.get(row.id);
+      list.append(text('span', row.status==='published' && publishedItem?.active===true &&
+        publishedItem.device_scope==='selected'
+        ? 'Konten PUBLISHED · playlist AKTIF (pilot). Publish Pilot untuk sinkronisasi.'
+        : 'Konten sudah non-draft. Review draft tidak tersedia.','website-bridge-hint'));
       parent.append(list);return;
     }
     const item=playlists.get(row.id);
@@ -158,8 +180,11 @@ export function createWebsiteBridgeStage({db,root, onChanged, announce}) {
       button('Setujui Draft',()=>save('approved'),reviewState(row)==='approved'),
       button('Kecualikan',()=>save('excluded'),reviewState(row)==='excluded')
     );
+    if (details.kind==='agenda' && reviewState(row)==='approved') {
+      actions.append(button('Aktifkan untuk Pilot',()=>activateAgenda(details)));
+    }
     list.append(actions);
     parent.append(list);
   }
-  return { refreshStaged,appendControls,stage,saveReview,staged,playlists };
+  return { refreshStaged,appendControls,stage,saveReview,activateAgenda,staged,playlists };
 }

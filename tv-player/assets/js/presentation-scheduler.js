@@ -24,9 +24,13 @@ export function activeRunningTextItems(config, state, now = new Date()) {
   if (!config || !Array.isArray(config.running_text)) return [];
   if (!PRESENTATION_STATES.includes(state)) return [];
   const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+  const weekday = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(
+    new Intl.DateTimeFormat("en-US",{weekday:"short",timeZone:config.system_settings?.timezone || "Asia/Jakarta"}).format(new Date(nowMs))
+  );
   return config.running_text
     .filter((item) => {
       if (!item?.enabled) return false;
+      if (Array.isArray(item.weekdays) && !item.weekdays.includes(weekday)) return false;
       if (!Array.isArray(item.state_scope) || !item.state_scope.includes(state)) return false;
       const startMs = item.starts_at ? Date.parse(item.starts_at) : null;
       const endMs = item.ends_at ? Date.parse(item.ends_at) : null;
@@ -35,7 +39,7 @@ export function activeRunningTextItems(config, state, now = new Date()) {
       return true;
     })
     .slice()
-    .sort((a,b) => (b.priority-a.priority) || String(a.id).localeCompare(String(b.id)));
+    .sort((a,b) => (b.priority-a.priority) || ((a.sort_order ?? 0)-(b.sort_order ?? 0)) || String(a.id).localeCompare(String(b.id)));
 }
 
 export function runningTextLine(config, state, now = new Date()) {

@@ -54,13 +54,13 @@
           <strong>Source Editor</strong>
           <p>
             Perubahan disimpan ke <code>tv_display_profiles</code>.
-            Belum publish ke revision TV sampai Phase 4F.
+            Perubahan yang disimpan mengantrekan revision pilot secara otomatis.
           </p>
         </div>
         <div class="status-chips" aria-label="Boundary Phase 4D-B1">
           <span>SOURCE CRUD</span>
           <span>PROFILE SAFE</span>
-          <span>NO PUBLISH</span>
+          <span>AUTO QUEUE · PILOT</span>
         </div>
       </section>
 
@@ -80,6 +80,21 @@
                 <span>Profile</span>
                 <select id="profileSelect"></select>
               </label>
+            </div>
+          </section>
+
+          <section class="panel" id="homeSettings">
+            <div class="panel-head"><div><h2>Home Screen</h2><p>MJHK Default · Pilot E2E TV A</p></div></div>
+            <div class="panel-body">
+              <img id="homePreview" alt="Preview Home" hidden class="home-preview">
+              <p id="homePlaceholder">Belum ada gambar Home. Player menggunakan placeholder.</p>
+              <label class="field"><span>Gambar Home (JPG, PNG, WebP · maks. 10 MB)</span>
+                <input id="homeFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+              <label class="field"><span>Durasi Home (detik)</span><input id="homeDuration" type="number" min="3" max="120" step="1" value="10"></label>
+              <div class="home-actions"><button id="homeSave" type="button" class="btn primary" disabled>Simpan Home</button>
+                <button id="homeRemove" type="button" class="btn light" disabled>Hapus Gambar</button>
+                <button id="homeReload" type="button" class="btn light">Muat Ulang</button></div>
+              <p id="homeStatus" role="status">Konfigurasi Home yang disimpan masuk antrean pilot.</p>
             </div>
           </section>
 
@@ -125,12 +140,16 @@
               <div class="field-grid">
                 <label class="field">
                   <span>Durasi Slideshow (detik)</span>
-                  <input id="slideDuration" type="number" min="1" max="300">
+                  <input id="slideDuration" type="number" min="3" max="300">
                 </label>
 
                 <label class="field">
                   <span>Running Text Speed (px/detik)</span>
-                  <input id="runningSpeed" type="number" min="1" max="500">
+                  <input id="runningSpeed" type="number" min="5" max="300">
+                </label>
+                <label class="field">
+                  <span>Ukuran Running Text (px)</span>
+                  <input id="runningFontSize" type="number" min="20" max="48" step="1">
                 </label>
               </div>
             </div>
@@ -158,51 +177,15 @@
           </div>
 
           <div class="panel-body">
-            <div id="tvPreview" class="tv-preview" data-prayer-side="left">
-              <header class="preview-header">
-                <img
-                  src="../tv-player/assets/img/mjhk-logo.png"
-                  alt="Logo MJHK"
-                  class="preview-logo"
-                >
-                <div class="preview-mosque">
-                  <strong>Masjid Jami' Harapan Kita</strong>
-                  <span>Kelapa Dua - Tangerang</span>
-                </div>
-
-                <div class="preview-clock">
-                  <strong>12:34</strong>
-                  <span>23 September 2026</span>
-                </div>
-              </header>
-
-              <div class="preview-body">
-                <aside class="preview-prayer">
-                  <div class="preview-prayer-title">Jadwal Salat</div>
-                  <div class="prayer-row"><span>Subuh</span><strong>04:32</strong></div>
-                  <div class="prayer-row is-active"><span>Dzuhur</span><strong>11:48</strong></div>
-                  <div class="prayer-row"><span>Ashar</span><strong>15:06</strong></div>
-                  <div class="prayer-row"><span>Maghrib</span><strong>17:52</strong></div>
-                  <div class="prayer-row"><span>Isya</span><strong>19:01</strong></div>
-                </aside>
-
-                <section class="preview-stage">
-                  <div class="preview-stage-card">
-                    <span>MJHK TV</span>
-                    <strong>Informasi Jamaah</strong>
-                    <p>Area slideshow / konten utama</p>
-                  </div>
-                </section>
-              </div>
-
-              <footer class="preview-running">
-                <strong>INFO</strong>
-                <span>
-                  Selamat datang di Masjid Jami' Harapan Kita •
-                  Mohon menjaga ketenangan dan kebersihan masjid.
-                </span>
-              </footer>
+            <div class="tv-preview-controls">
+              <label>Simulasi layar <select id="previewState"></select></label>
+              <label>Salat uji <select id="previewPrayer"><option value="subuh">Subuh</option><option value="dzuhur" selected>Dzuhur</option><option value="ashar">Ashar</option><option value="maghrib">Maghrib</option><option value="isya">Isya</option></select></label>
+              <label>Kalender <select id="previewRamadan"><option value="auto">Sesuai CMS</option><option value="on">Simulasi Ramadan</option><option value="off">Simulasi normal</option></select></label>
+              <label id="previewRemainingLabel" hidden>Sisa detik <input id="previewRemaining" type="number" min="1" max="3600" value="20"></label>
             </div>
+            <p id="previewStatus" role="status">Memuat sumber CMS...</p>
+            <div id="tvPreviewMount"></div>
+            <p class="preview-note">Preview draft profil terpilih. Sumber jadwal, running text dan dedicated screen mengikuti CMS untuk E2E TV A. Simulasi layar tidak mengirim alarm atau command. Rotasi menggunakan slide contoh, bukan playlist aktual.</p>
           </div>
         </section>
       </section>
@@ -212,6 +195,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0"></script>
   <script src="../assets/js/supabase-client.js"></script>
   <script src="tv-theme-layout.js"></script>
-  <script src="tv-theme-layout-parity.js"></script>
+  <script type="module" src="tv-home-screen.mjs"></script>
+  <script type="module" src="tv-theme-layout-parity.js"></script>
 </body>
 </html>

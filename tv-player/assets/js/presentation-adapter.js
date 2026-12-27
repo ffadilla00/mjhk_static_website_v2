@@ -41,7 +41,7 @@ export class PresentationAdapterError extends Error {
   }
 }
 
-export function adaptPresentationConfig(runtimeConfig) {
+export function adaptPresentationConfig(runtimeConfig, trustedServerDeviceCode = null) {
   assertRuntimeEnvelope(runtimeConfig);
 
   const snapshot = runtimeConfig.config;
@@ -79,7 +79,7 @@ export function adaptPresentationConfig(runtimeConfig) {
   }
 
   // Fail closed for C1C3 projected pilot playlists, before any DOM rendering.
-  const deviceCode = typeof window === "undefined" ? null :
+  const deviceCode = typeof window === "undefined" ? trustedServerDeviceCode :
     new DeviceSessionStore().load()?.deviceCode ?? null;
   checkPilotPlaylistSnapshot(snapshot, deviceCode);
 
@@ -89,7 +89,10 @@ export function adaptPresentationConfig(runtimeConfig) {
 
   const runningText = snapshot.running_text.map((item, index) =>
     adaptRunningText(item, index)
-  );
+  ).filter(item => item.device_scope !== "selected" ||
+    (snapshot.target_device_code === deviceCode && !!snapshot.target_device_id &&
+      Array.isArray(snapshot.running_text_devices) &&
+      snapshot.running_text_devices.some(r=>r?.running_text_id===item.id && r.device_id===snapshot.target_device_id)));
 
   const displayProfiles = optionalArray(snapshot.display_profiles, "display_profiles");
   const displayProfile = displayProfiles.find((profile) => profile?.is_default === true) ||
@@ -101,16 +104,31 @@ export function adaptPresentationConfig(runtimeConfig) {
   const audioRules = optionalArray(snapshot.audio_rules, "audio_rules");
   const content = optionalArray(snapshot.content, "content");
 
+  const homeMatches = content.filter(c=>c.id===displayProfile?.home_content_id);
+  const home = homeMatches.length===1 ? homeMatches[0] : null;
+  const homeContentId = snapshot.mixed_playlist_contract==="M2-B2" && snapshot.target_device_code===deviceCode && deviceCode==="MJHK-6A1CCCFD7F842D6F" &&
+    displayProfiles.filter(p=>p.is_default===true).length===1 &&
+    displayProfile?.is_default===true && home?.status==="published" && home.content_type==="image" &&
+    home.source_type==="dedicated_screen" && home.source_id==="home:"+home.id &&
+    !snapshot.playlist_items.some(i=>i?.content_id===home.id) && !stateAssets.some(a=>a?.content_id===home.id) &&
+    home.metadata?.role==="home_screen" &&
+    home.metadata?.pilot_code===deviceCode && home.storage_bucket==="tv-content" &&
+    typeof home.storage_path==="string" && /^cms-slideshow\/[0-9a-f-]{36}\/home\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(home.storage_path) && !home.storage_url ? home.id : null;
+
   const output = {
     schema_version: 1,
     revision_id: runtimeConfig.revision_id,
     revision_number: runtimeConfig.revision_number,
     source: "typed-presentation-adapter",
+    pilot_schedule_eligible: snapshot.pilot_playlist_contract === "4F-C1C3" &&
+      snapshot.mixed_playlist_contract === "M2-B2" &&
+      snapshot.target_device_code === deviceCode && deviceCode === "MJHK-6A1CCCFD7F842D6F",
     adapted_at: new Date().toISOString(),
     playlist_items: playlistItems,
     running_text: runningText,
     system_settings: systemSettings,
     display_profile: displayProfile,
+    home_content_id: homeContentId,
     prayer_rules: prayerRules,
     state_assets: stateAssets,
     state_definitions: stateDefinitions,
@@ -198,6 +216,7 @@ function adaptPlaylistItem(item, index) {
 
   return {
     id,
+    content_id: item.content_id ?? item.payload?.media_content_id ?? null,
     type,
     title,
     duration_seconds: durationSeconds,
@@ -246,6 +265,8 @@ function adaptPayload(type, payload, path) {
   }
 
   if (type === "image_text") {
+    if (Object.prototype.hasOwnProperty.call(payload,"media_content_id") && Object.prototype.hasOwnProperty.call(payload,"image_url"))
+      throw new PresentationAdapterError("private_media_contract_invalid","Media private tanpa URL publik.",path);
     const image = Object.prototype.hasOwnProperty.call(payload, "media_content_id")
       ? { media_content_id: requireUuid(payload.media_content_id, `${path}.media_content_id`) }
       : { image_url: requireHttpsUrl(payload.image_url, `${path}.image_url`) };
@@ -370,6 +391,10 @@ function adaptRunningText(item, index) {
     starts_at: startsAt,
     ends_at: endsAt,
     state_scope: stateScope,
+    weekdays: item.weekdays === undefined ? [0,1,2,3,4,5,6] :
+      (Array.isArray(item.weekdays) ? item.weekdays.map((v,i)=>requireIntegerRange(v,`${path}.weekdays[${i}]`,0,6)) : []),
+    sort_order: Number.isInteger(item.sort_order) ? item.sort_order : 0,
+    device_scope: item.device_scope === undefined ? "all" : item.device_scope === "all" ? "all" : "selected",
   };
 }
 
